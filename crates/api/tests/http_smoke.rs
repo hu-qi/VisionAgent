@@ -325,3 +325,58 @@ async fn same_file_name_in_different_splits_keeps_separate_labels() {
     assert_eq!(detail["val_images"], 1);
     std::fs::remove_dir_all(root).ok();
 }
+
+/// Exact repro from the QA review (finding #1): uploading `pic.png` then
+/// `pic.ppm` into the *same* split used to share `labels/pic.txt`, so the
+/// later upload wiped the earlier annotation. Distinct extensions must map to
+/// distinct label files and both annotations must survive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn same_stem_different_extension_keeps_distinct_labels() {
+    let (st, root) = state("stemlabels");
+    let app = router(st);
+    let (_, ds) = call(
+        &app,
+        Method::POST,
+        "/api/datasets",
+        Some(json!({"name": "stem", "classes": ["red"]})),
+    )
+    .await;
+    let ds_id = ds["dataset_id"].as_i64().unwrap();
+    let uri = format!("/api/datasets/{ds_id}/images");
+    let ppm = {
+        use base64::Engine;
+        let mut buf = b"P6\n8 8\n255\n".to_vec();
+        buf.extend(std::iter::repeat([250u8, 0, 0]).take(64).flatten());
+        base64::engine::general_purpose::STANDARD.encode(buf)
+    };
+
+    let (status, png) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(json!({"name": "pic.png", "split": "train", "image_base64": ppm,
+                    "label": "0 0.5 0.5 0.2 0.2"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, ppm_row) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(json!({"name": "pic.ppm", "split": "train", "image_base64": ppm,
+                    "label": ""})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    assert_ne!(png["label_path"], ppm_row["label_path"], "extensions must not collide on a label file");
+    assert_eq!(png["label_path"], "labels/train/pic.png.txt");
+    assert_eq!(ppm_row["label_path"], "labels/train/pic.ppm.txt");
+
+    let ds_root = root.join("data").join("datasets").join("stem");
+    let png_body = std::fs::read_to_string(ds_root.join(png["label_path"].as_str().unwrap())).unwrap();
+    let ppm_body = std::fs::read_to_string(ds_root.join(ppm_row["label_path"].as_str().unwrap())).unwrap();
+    assert_eq!(png_body.lines().count(), 1, "the earlier png annotation must survive");
+    assert_eq!(ppm_body, "", "the later empty ppm label must not clobber the png");
+    std::fs::remove_dir_all(root).ok();
+}

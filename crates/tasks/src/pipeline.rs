@@ -625,4 +625,36 @@ mod tests {
         assert!(bad.is_err());
         std::fs::remove_dir_all(root).ok();
     }
+
+    #[test]
+    fn reflow_keeps_distinct_labels_for_same_stem() {
+        let root = tmpdir("reflowlabel");
+        let db = Db::open_memory().unwrap();
+        let cfg = TaskConfig::new(&root, root.join("artifacts"));
+        let ds_id = seeded_dataset(&db, &root);
+        let b64 = {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode(ppm(96, 96, [40, 40, 40]))
+        };
+        // Same split, same stem, different extension: must not share a label file.
+        let items = vec![
+            json!({"name": "dup.png", "split": "train", "image_base64": b64,
+                   "label": "0 0.5 0.5 0.2 0.2"}),
+            json!({"name": "dup.ppm", "split": "train", "image_base64": b64, "label": ""}),
+        ];
+        // threshold above the current train count -> ingest only, no retrain.
+        let out = iterate_dataset(&db, &cfg, ds_id, &items, 9999).unwrap();
+        assert_eq!(out["retrained"], false);
+        assert_eq!(out["reflow"]["added"], 2);
+
+        let rows = db.list_images(ds_id, None).unwrap();
+        let png = rows.iter().find(|r| r.rel_path.ends_with("dup.png")).unwrap();
+        let ppm_row = rows.iter().find(|r| r.rel_path.ends_with("dup.ppm")).unwrap();
+        assert_ne!(png.label_path, ppm_row.label_path, "same stem -> distinct labels");
+        let png_body = std::fs::read_to_string(root.join(&png.label_path)).unwrap();
+        let ppm_body = std::fs::read_to_string(root.join(&ppm_row.label_path)).unwrap();
+        assert_eq!(png_body.lines().count(), 1, "png annotation preserved");
+        assert_eq!(ppm_body, "", "ppm label stays empty");
+        std::fs::remove_dir_all(root).ok();
+    }
 }
