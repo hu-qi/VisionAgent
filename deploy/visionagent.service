@@ -1,0 +1,23 @@
+[Unit]
+Description=VisionAgent API (Rust detect pipeline)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=visionagent
+Group=visionagent
+Environment=VISIONAGENT_DATA_DIR=/var/lib/visionagent
+Environment=VISIONAGENT_ARTIFACTS_DIR=/var/lib/visionagent/artifacts
+Environment=VISIONAGENT_ADDR=0.0.0.0:8080
+EnvironmentFile=-/etc/visionagent/cloud.env
+ExecStart=/usr/local/bin/visionagent-api
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/visionagent
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

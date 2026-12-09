@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build (release)
+        run: cargo build --release --locked
+      - name: test (workspace)
+        run: cargo test --workspace --locked
+      - name: e2e detect
+        run: bash scripts/e2e_detect.sh
+      - name: e2e iterate
+        run: bash scripts/e2e_iterate.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-reports
+          path: |
+            e2e-report.json
+            iterate-report.json
+
+  edge:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - name: install cross gcc
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - name: build aarch64 package
+        run: bash deploy/edge/build_aarch64.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aarch64-package
+          path: |
+            dist/visionagent-aarch64-*.tar.gz
+            dist/build-report.json
+
+  frontend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: install + build
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: contract check
+        run: python3 -c "import json;json.load(open('crates/api/openapi.json'))"
+
+  cloud-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p visionagent-integrations
+      - run: bash scripts/smoke_no_cloud.sh

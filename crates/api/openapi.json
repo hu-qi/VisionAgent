@@ -1,0 +1,798 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "VisionAgent API",
+    "version": "0.1.0",
+    "description": "Rust backend for the VisionAgent detect loop: dataset -> train -> evaluate -> export ONNX -> deploy -> detect -> iterate. Every operation declares its response contract; error responses share the Error schema."
+  },
+  "servers": [{ "url": "http://127.0.0.1:8080" }],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Liveness/readiness probe",
+        "responses": {
+          "200": {
+            "description": "ok|degraded with version, db and cloud adapter state",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Healthz" } } }
+          }
+        }
+      }
+    },
+    "/api/runtime": {
+      "get": {
+        "summary": "Runtime configuration (redacted cloud config)",
+        "responses": {
+          "200": {
+            "description": "data dirs, default epochs, cloud adapter summary",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RuntimeInfo" } } }
+          }
+        }
+      }
+    },
+    "/api/datasets": {
+      "get": {
+        "summary": "List datasets with image counts",
+        "responses": {
+          "200": {
+            "description": "datasets",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DatasetList" } } }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a dataset",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DatasetCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DatasetDetail" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": {
+            "description": "name already exists",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/api/datasets/{id}": {
+      "get": {
+        "summary": "Dataset detail with split counts",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "dataset",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DatasetDetail" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/datasets/{id}/images": {
+      "post": {
+        "summary": "Add one labelled image (PNG or binary PPM, base64) into a split",
+        "description": "Media and label paths are split-scoped (`images/<split>/<name>`, `labels/<split>/<name>.txt`), so the same file name in train and val stays two distinct images.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImageCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "image stored",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImageCreated" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "413": {
+            "description": "image too large",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "415": {
+            "description": "unsupported image format",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/api/datasets/{id}/export": {
+      "get": {
+        "summary": "Export annotations as YOLO manifest or COCO document",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["yolo", "coco"], "default": "yolo" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "export payload (YOLO manifest or COCO document)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/YoloExport" },
+                    { "$ref": "#/components/schemas/CocoExport" }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/datasets/{id}/import": {
+      "post": {
+        "summary": "Import a COCO document into YOLO label files",
+        "description": "All annotations of one image are written once into that image's split-scoped label file; `file_name` may be a bare name or a dataset-relative path such as `images/val/a.ppm`.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CocoImportRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "imported",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CocoImportResult" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/datasets/{id}/reflow": {
+      "post": {
+        "summary": "Data reflow: append items and auto-retrain when threshold reached",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReflowCreate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "iterate task accepted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskAccepted" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/train": {
+      "post": {
+        "summary": "Queue a training task (idempotent with X-Idempotency-Key)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrainCreate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "task accepted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskAccepted" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/evaluate": {
+      "post": {
+        "summary": "Queue an evaluation task for a model against a dataset split",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EvaluateCreate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "task accepted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskAccepted" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/models": {
+      "get": {
+        "summary": "List models (optionally filtered by dataset_id)",
+        "parameters": [{ "name": "dataset_id", "in": "query", "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "models with metrics",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelList" } } }
+          }
+        }
+      }
+    },
+    "/api/models/{id}": {
+      "get": {
+        "summary": "Model detail (artifact dir + metrics)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "model",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Model" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/models/{id}/export": {
+      "post": {
+        "summary": "Re-export the ONNX artifact for a model",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "export task accepted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskAccepted" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/deployments": {
+      "get": {
+        "summary": "List deployments",
+        "responses": {
+          "200": {
+            "description": "deployments",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeploymentList" } } }
+          }
+        }
+      },
+      "post": {
+        "summary": "Deploy a model to `local` or `edge`",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeployCreate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "deploy task accepted",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskAccepted" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/deployments/{id}": {
+      "get": {
+        "summary": "Deployment detail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "deployment",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Deployment" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/deployments/{id}/health": {
+      "get": {
+        "summary": "Deployment health probe (artifact completeness + loadability)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "health",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeploymentHealth" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "summary": "List the 100 latest tasks",
+        "responses": {
+          "200": {
+            "description": "tasks",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskList" } } }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}": {
+      "get": {
+        "summary": "Task status/result (queued|running|succeeded|failed|cancelled)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "task",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Task" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "summary": "Pipeline event log (train/evaluate/deploy/iterate)",
+        "responses": {
+          "200": {
+            "description": "events",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventList" } } }
+          }
+        }
+      }
+    },
+    "/v1/detect": {
+      "post": {
+        "summary": "Run detection with a deployed model",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DetectRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "structured detections (normalized [x1,y1,x2,y2])",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DetectResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "model artifact unavailable",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "415": {
+            "description": "unsupported image format",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "description": "invalid request payload or path",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "resource not found",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": ["bad_request", "not_found", "conflict", "unsupported_media", "too_large", "internal"]
+              },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "CloudSummary": {
+        "type": "object",
+        "required": ["config", "adapters", "local_pipeline_unaffected"],
+        "properties": {
+          "config": {
+            "type": "object",
+            "description": "redacted cloud config (no secrets, only presence flags)",
+            "required": ["configured", "has_ak", "has_sk"],
+            "properties": {
+              "configured": { "type": "boolean" },
+              "has_ak": { "type": "boolean" },
+              "has_sk": { "type": "boolean" },
+              "region": { "type": ["string", "null"] },
+              "endpoints": {
+                "type": "object",
+                "properties": {
+                  "devkit": { "type": ["string", "null"] },
+                  "modelarts": { "type": ["string", "null"] },
+                  "iotda": { "type": ["string", "null"] }
+                }
+              }
+            }
+          },
+          "adapters": {
+            "type": "array",
+            "description": "one report per adapter, in devkit -> modelarts_train -> modelarts_infer -> iotda order",
+            "items": { "$ref": "#/components/schemas/AdapterReport" }
+          },
+          "local_pipeline_unaffected": { "type": "boolean" }
+        }
+      },
+      "AdapterReport": {
+        "type": "object",
+        "required": ["adapter", "status"],
+        "properties": {
+          "adapter": { "type": "string", "enum": ["devkit", "modelarts_train", "modelarts_infer", "iotda"] },
+          "status": {
+            "type": "object",
+            "description": "tagged by `status`: ready carries the endpoint, disabled carries the cause",
+            "required": ["status"],
+            "properties": {
+              "status": { "type": "string", "enum": ["ready", "disabled"] },
+              "endpoint": { "type": "string" },
+              "cause": { "type": "string" }
+            },
+            "oneOf": [
+              { "required": ["status", "endpoint"], "properties": { "status": { "const": "ready" } } },
+              { "required": ["status", "cause"], "properties": { "status": { "const": "disabled" } } }
+            ]
+          }
+        }
+      },
+      "Healthz": {
+        "type": "object",
+        "required": ["status", "service", "version", "uptime_ms", "db", "cloud"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok", "degraded"] },
+          "service": { "type": "string" },
+          "version": { "type": "string" },
+          "uptime_ms": { "type": "integer" },
+          "db": { "type": "string", "enum": ["ok", "error"] },
+          "cloud": { "$ref": "#/components/schemas/CloudSummary" },
+          "local_pipeline_unaffected": { "type": "boolean" }
+        }
+      },
+      "RuntimeInfo": {
+        "type": "object",
+        "required": ["data_dir", "artifacts_dir", "default_epochs", "max_attempts", "cloud", "openapi"],
+        "properties": {
+          "data_dir": { "type": "string" },
+          "artifacts_dir": { "type": "string" },
+          "api_base": { "type": "string" },
+          "default_epochs": { "type": "integer" },
+          "max_attempts": { "type": "integer" },
+          "cloud": { "$ref": "#/components/schemas/CloudSummary" },
+          "openapi": { "type": "string" }
+        }
+      },
+      "DatasetSummary": {
+        "type": "object",
+        "required": ["dataset_id", "name", "classes", "train_images", "val_images", "created_at_ms"],
+        "properties": {
+          "dataset_id": { "type": "integer" },
+          "name": { "type": "string" },
+          "classes": { "type": "array", "items": { "type": "string" } },
+          "train_images": { "type": "integer" },
+          "val_images": { "type": "integer" },
+          "created_at_ms": { "type": "integer" }
+        }
+      },
+      "DatasetDetail": {
+        "allOf": [
+          { "$ref": "#/components/schemas/DatasetSummary" },
+          { "type": "object", "properties": { "root": { "type": "string", "description": "absolute dataset root, server side" } } }
+        ]
+      },
+      "DatasetList": {
+        "type": "object",
+        "required": ["datasets"],
+        "properties": { "datasets": { "type": "array", "items": { "$ref": "#/components/schemas/DatasetSummary" } } }
+      },
+      "DatasetCreate": {
+        "type": "object",
+        "required": ["name", "classes"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 120 },
+          "classes": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      },
+      "ImageCreate": {
+        "type": "object",
+        "required": ["name", "image_base64"],
+        "properties": {
+          "name": { "type": "string", "description": "file name (.png or .ppm)" },
+          "split": { "type": "string", "enum": ["train", "val"], "default": "train" },
+          "image_base64": { "type": "string" },
+          "label": { "type": "string", "description": "YOLO lines: class cx cy w h" }
+        }
+      },
+      "ImageCreated": {
+        "type": "object",
+        "required": ["image_id", "dataset_id", "split", "rel_path", "label_path", "width", "height", "objects"],
+        "properties": {
+          "image_id": { "type": "integer" },
+          "dataset_id": { "type": "integer" },
+          "split": { "type": "string", "enum": ["train", "val"] },
+          "rel_path": { "type": "string", "description": "images/<split>/<name>" },
+          "label_path": { "type": "string", "description": "labels/<split>/<name>.txt" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "objects": { "type": "integer" }
+        }
+      },
+      "YoloExportFile": {
+        "type": "object",
+        "required": ["split", "image", "label", "width", "height", "label_body"],
+        "properties": {
+          "split": { "type": "string", "enum": ["train", "val"] },
+          "image": { "type": "string" },
+          "label": { "type": "string" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "label_body": { "type": "string" }
+        }
+      },
+      "YoloExport": {
+        "type": "object",
+        "required": ["format", "dataset", "classes", "data_yaml", "files"],
+        "properties": {
+          "format": { "const": "yolo" },
+          "dataset": { "type": "string" },
+          "classes": { "type": "array", "items": { "type": "string" } },
+          "data_yaml": { "type": "string" },
+          "files": { "type": "array", "items": { "$ref": "#/components/schemas/YoloExportFile" } }
+        }
+      },
+      "CocoExport": {
+        "type": "object",
+        "required": ["format", "dataset", "coco"],
+        "properties": {
+          "format": { "const": "coco" },
+          "dataset": { "type": "string" },
+          "coco": { "$ref": "#/components/schemas/CocoDocument" }
+        }
+      },
+      "CocoDocument": {
+        "type": "object",
+        "required": ["images", "annotations", "categories"],
+        "properties": {
+          "info": { "type": "object" },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "file_name", "width", "height"],
+              "properties": {
+                "id": { "type": "integer" },
+                "file_name": { "type": "string" },
+                "width": { "type": "integer" },
+                "height": { "type": "integer" }
+              }
+            }
+          },
+          "annotations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "image_id", "category_id", "bbox", "area", "iscrowd"],
+              "properties": {
+                "id": { "type": "integer" },
+                "image_id": { "type": "integer" },
+                "category_id": { "type": "integer" },
+                "bbox": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": { "type": "number" },
+                  "description": "absolute [x, y, w, h]"
+                },
+                "area": { "type": "number" },
+                "iscrowd": { "type": "integer" }
+              }
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": { "id": { "type": "integer" }, "name": { "type": "string" } }
+            }
+          }
+        }
+      },
+      "CocoImportRequest": {
+        "type": "object",
+        "required": ["coco"],
+        "properties": { "coco": { "$ref": "#/components/schemas/CocoDocument" } }
+      },
+      "CocoImportResult": {
+        "type": "object",
+        "required": ["dataset_id", "imported_annotations", "images_in_document", "images_with_labels"],
+        "properties": {
+          "dataset_id": { "type": "integer" },
+          "imported_annotations": { "type": "integer" },
+          "images_in_document": { "type": "integer" },
+          "images_with_labels": { "type": "integer" }
+        }
+      },
+      "ReflowCreate": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "threshold": { "type": "integer", "default": 2 },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "image_base64", "label"],
+              "properties": {
+                "name": { "type": "string" },
+                "image_base64": { "type": "string" },
+                "label": { "type": "string" },
+                "split": { "type": "string", "enum": ["train", "val"] }
+              }
+            }
+          }
+        }
+      },
+      "TrainCreate": {
+        "type": "object",
+        "required": ["dataset_id"],
+        "properties": {
+          "dataset_id": { "type": "integer" },
+          "epochs": { "type": "integer", "minimum": 1, "maximum": 20000 },
+          "name": { "type": "string" }
+        }
+      },
+      "EvaluateCreate": {
+        "type": "object",
+        "required": ["model_id", "dataset_id"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "dataset_id": { "type": "integer" }
+        }
+      },
+      "DeployCreate": {
+        "type": "object",
+        "required": ["model_id"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "target": { "type": "string", "enum": ["local", "edge"], "default": "local" }
+        }
+      },
+      "TaskAccepted": {
+        "type": "object",
+        "required": ["task_id", "kind", "created", "idempotent_replay", "poll"],
+        "properties": {
+          "task_id": { "type": "integer" },
+          "kind": { "type": "string", "enum": ["train", "evaluate", "export", "deploy", "iterate"] },
+          "created": { "type": "boolean" },
+          "idempotent_replay": { "type": "boolean" },
+          "poll": { "type": "string", "description": "/api/tasks/{id}" }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "required": ["task_id", "kind", "status", "attempts", "created_at_ms", "updated_at_ms"],
+        "properties": {
+          "task_id": { "type": "integer" },
+          "kind": { "type": "string" },
+          "status": { "type": "string", "enum": ["queued", "running", "succeeded", "failed", "cancelled"] },
+          "attempts": { "type": "integer" },
+          "payload": { "type": ["object", "null"] },
+          "result": { "type": ["object", "null"] },
+          "error": { "type": ["string", "null"] },
+          "created_at_ms": { "type": "integer" },
+          "updated_at_ms": { "type": "integer" }
+        }
+      },
+      "TaskList": {
+        "type": "object",
+        "required": ["tasks"],
+        "properties": { "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/Task" } } }
+      },
+      "Model": {
+        "type": "object",
+        "required": ["model_id", "dataset_id", "name", "classes", "artifact_dir", "created_at_ms"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "dataset_id": { "type": "integer" },
+          "name": { "type": "string" },
+          "classes": { "type": "array", "items": { "type": "string" } },
+          "artifact_dir": { "type": "string" },
+          "metrics": { "type": ["object", "null"], "description": "evaluation metrics incl. map50" },
+          "created_at_ms": { "type": "integer" }
+        }
+      },
+      "ModelList": {
+        "type": "object",
+        "required": ["models"],
+        "properties": { "models": { "type": "array", "items": { "$ref": "#/components/schemas/Model" } } }
+      },
+      "Deployment": {
+        "type": "object",
+        "required": ["deployment_id", "model_id", "target", "status", "created_at_ms"],
+        "properties": {
+          "deployment_id": { "type": "integer" },
+          "model_id": { "type": "integer" },
+          "target": { "type": "string", "enum": ["local", "edge"] },
+          "endpoint": { "type": ["string", "null"] },
+          "status": { "type": "string" },
+          "created_at_ms": { "type": "integer" }
+        }
+      },
+      "DeploymentList": {
+        "type": "object",
+        "required": ["deployments"],
+        "properties": { "deployments": { "type": "array", "items": { "$ref": "#/components/schemas/Deployment" } } }
+      },
+      "DeploymentHealth": {
+        "type": "object",
+        "required": ["deployment_id", "status", "model_id", "health"],
+        "properties": {
+          "deployment_id": { "type": "integer" },
+          "status": { "type": "string" },
+          "model_id": { "type": "integer" },
+          "endpoint": { "type": ["string", "null"] },
+          "health": {
+            "type": "object",
+            "required": ["artifact_complete", "loadable"],
+            "properties": {
+              "artifact_complete": { "type": "boolean" },
+              "loadable": { "type": "boolean" },
+              "classes": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": ["event_id", "kind", "payload", "created_at_ms"],
+        "properties": {
+          "event_id": { "type": "integer" },
+          "kind": { "type": "string" },
+          "payload": { "type": "object" },
+          "created_at_ms": { "type": "integer" }
+        }
+      },
+      "EventList": {
+        "type": "object",
+        "required": ["events"],
+        "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/Event" } } }
+      },
+      "DetectRequest": {
+        "type": "object",
+        "required": ["image_base64"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "deployment_id": { "type": "integer", "description": "alternative to model_id" },
+          "image_base64": { "type": "string" },
+          "conf_threshold": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      },
+      "Detection": {
+        "type": "object",
+        "required": ["class_id", "confidence", "bbox"],
+        "properties": {
+          "class_id": { "type": "integer" },
+          "class_name": { "type": "string" },
+          "confidence": { "type": "number" },
+          "bbox": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "normalized [x1, y1, x2, y2]"
+          }
+        }
+      },
+      "DetectResponse": {
+        "type": "object",
+        "required": ["model_id", "conf_threshold", "image", "detections", "count", "runtime"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "deployment_id": { "type": ["integer", "null"] },
+          "conf_threshold": { "type": "number" },
+          "image": {
+            "type": "object",
+            "required": ["width", "height"],
+            "properties": { "width": { "type": "integer" }, "height": { "type": "integer" } }
+          },
+          "detections": { "type": "array", "items": { "$ref": "#/components/schemas/Detection" } },
+          "count": { "type": "integer" },
+          "runtime": { "type": "string" },
+          "openapi": { "type": "string" }
+        }
+      }
+    }
+  }
+}
