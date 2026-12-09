@@ -250,3 +250,78 @@ async fn deployments_and_reflow_require_existing_resources() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     std::fs::remove_dir_all(root).ok();
 }
+
+/// The same file name in two splits must not share a media or label path:
+/// `train/frame.ppm` and `val/frame.ppm` are different images and their
+/// annotations must stay apart (QA review on PR #2, finding #1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn same_file_name_in_different_splits_keeps_separate_labels() {
+    let (st, root) = state("splitlabels");
+    let app = router(st);
+    let (_, ds) = call(
+        &app,
+        Method::POST,
+        "/api/datasets",
+        Some(json!({"name": "dup", "classes": ["a", "b"]})),
+    )
+    .await;
+    let ds_id = ds["dataset_id"].as_i64().unwrap();
+    let uri = format!("/api/datasets/{ds_id}/images");
+    let ppm = {
+        use base64::Engine;
+        let mut buf = b"P6\n8 8\n255\n".to_vec();
+        buf.extend(std::iter::repeat([250u8, 0, 0]).take(64).flatten());
+        base64::engine::general_purpose::STANDARD.encode(buf)
+    };
+
+    let (status, train) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(json!({"name": "frame.ppm", "split": "train", "image_base64": ppm,
+                    "label": "0 0.5 0.5 0.2 0.2"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, val) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(json!({"name": "frame.ppm", "split": "val", "image_base64": ppm,
+                    "label": "1 0.25 0.25 0.1 0.1\n1 0.75 0.75 0.1 0.1"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    assert_ne!(train["rel_path"], val["rel_path"], "media paths must be split-scoped");
+    assert_ne!(train["label_path"], val["label_path"], "label paths must be split-scoped");
+    assert_eq!(train["label_path"], "labels/train/frame.ppm.txt");
+    assert_eq!(val["label_path"], "labels/val/frame.ppm.txt");
+
+    let ds_root = root.join("data").join("datasets").join("dup");
+    let train_body = std::fs::read_to_string(ds_root.join(train["label_path"].as_str().unwrap())).unwrap();
+    let val_body = std::fs::read_to_string(ds_root.join(val["label_path"].as_str().unwrap())).unwrap();
+    assert_eq!(train_body.lines().count(), 1, "train annotation must survive");
+    assert_eq!(val_body.lines().count(), 2, "val annotations must survive");
+
+    let (status, export) = call(&app, Method::GET, &format!("/api/datasets/{ds_id}/export"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let files = export["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "both splits must be exported");
+    let labels: Vec<&str> = files
+        .iter()
+        .map(|f| f["label"].as_str().unwrap())
+        .collect();
+    assert_ne!(labels[0], labels[1]);
+    let bodies: Vec<&str> = files
+        .iter()
+        .map(|f| f["label_body"].as_str().unwrap())
+        .collect();
+    assert!(bodies.iter().any(|b| b.lines().count() == 1));
+    assert!(bodies.iter().any(|b| b.lines().count() == 2));
+
+    let (_, detail) = call(&app, Method::GET, &format!("/api/datasets/{ds_id}"), None).await;
+    assert_eq!(detail["train_images"], 1);
+    assert_eq!(detail["val_images"], 1);
+    std::fs::remove_dir_all(root).ok();
+}

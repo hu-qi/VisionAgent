@@ -22,6 +22,19 @@ impl Split {
             other => Err(DomainError::InvalidDataset(format!("unknown split {other:?}"))),
         }
     }
+
+    /// Relative media path for `file_name` inside this split.
+    /// Split-scoped so the same file name in train and val stays two images.
+    pub fn image_rel(&self, file_name: &str) -> String {
+        format!("images/{}/{}", self.as_str(), file_name)
+    }
+
+    /// Relative YOLO label path for the image file `file_name`.
+    /// Keyed on the full file name (not the stem) and split-scoped, so
+    /// `a.png`/`a.ppm` or train/val twins can never share one label file.
+    pub fn label_rel(&self, file_name: &str) -> String {
+        format!("labels/{}/{}.txt", self.as_str(), file_name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

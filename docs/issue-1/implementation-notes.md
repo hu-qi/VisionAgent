@@ -48,6 +48,28 @@ Spec 选定 ONNX Runtime（`ort`）。本环境无法保证在 aarch64 目标上
 `verify.sh` 可在板端完成启动冒烟。**RK3588 / OrangePi 实机日志需要设备环境**（本 runtime 无板卡），
 属环境不满足的 unobserved 项，交付物已提供可直接在板端执行的 `verify.sh`。
 
+## 取舍 5：媒体与标签路径按 split 隔离
+
+`labels/<stem>.txt` 会让 `train/frame.ppm` 与 `val/frame.ppm` 共享同一个标签文件，且同名不同扩展
+（`a.png`/`a.ppm`）在同一 split 内也会互相覆盖；入库时还会因为 `images/<name>` 相同而直接 409。
+现统一由 `Split::image_rel` / `Split::label_rel`（`crates/domain/src/dataset.rs`）生成：
+
+- 媒体：`images/<split>/<name>`
+- 标签：`labels/<split>/<name>.txt`（以完整文件名为键，不是 stem）
+
+三条入库路径（`POST /api/datasets/{id}/images`、回流 `reflow`、`POST /api/datasets/{id}/import`）共用该规则，
+与 `data_yaml` 已声明的 `images/train`、`images/val` 目录一致。COCO 导入改为**按图片聚合**全部标注后一次落盘，
+不再每写一条标注就覆盖前一条；`file_name` 若为 `images/val/a.ppm` 形式则自动归入对应 split。
+回归用例：`crates/api/tests/http_smoke.rs::same_file_name_in_different_splits_keeps_separate_labels`。
+
+## 取舍 6：OpenAPI 响应契约是「可自检」的
+
+原 `crates/api/openapi.json` 只有 200/4xx 的 description，没有 `content.schema`，不构成契约。
+现每条路径的成功响应都带 `application/json` schema，错误响应复用 `components.responses` 的
+`BadRequest` / `NotFound` 与统一 `Error` 信封（`{error:{code,message}}`）。
+`crates/api/tests/openapi_contract.rs` 断言：路由表与文档路径一一对应、每个操作有 2xx + JSON schema、
+所有 `$ref` 可解析、声明的 schema 均被引用——文档漂移会直接让测试失败。
+
 ## 验收命令与产物
 
 | 命令 | 产物 |

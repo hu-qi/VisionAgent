@@ -367,12 +367,9 @@ pub fn iterate_dataset(
             .ok_or_else(|| TaskError::Payload(format!("image_base64 for {name:?} is not base64")))?;
         let img = decode_image(&bytes)?;
         let boxes = parse_label_file(label, ds.classes.len())?;
-        let stem = name
-            .rsplit_once('.')
-            .map(|(s, _)| s.to_string())
-            .unwrap_or_else(|| name.to_string());
-        let rel_image = format!("images/{}", safe_file_name(name)?);
-        let rel_label = format!("labels/{}.txt", safe_file_name(&stem)?);
+        let safe_name = safe_file_name(name)?;
+        let rel_image = split.image_rel(&safe_name);
+        let rel_label = split.label_rel(&safe_name);
         let yolo: String = boxes
             .iter()
             .map(|b| {

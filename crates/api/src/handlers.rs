@@ -149,12 +149,8 @@ pub async fn add_image(
     let boxes = parse_label_file(label, ds.classes.len())?;
     let guard = PathGuard::new(&ds.root)?;
     let safe_name = visionagent_tasks::safe_file_name(name)?;
-    let stem = safe_name
-        .rsplit_once('.')
-        .map(|(s, _)| s.to_string())
-        .unwrap_or_else(|| safe_name.clone());
-    let rel_image = format!("images/{safe_name}");
-    let rel_label = format!("labels/{stem}.txt");
+    let rel_image = split.image_rel(&safe_name);
+    let rel_label = split.label_rel(&safe_name);
     guard.write(&rel_image, &bytes)?;
     let yolo: String = boxes.iter().map(|b| format!("{}\n", b.to_yolo_line())).collect();
     guard.write(&rel_label, yolo.as_bytes())?;
@@ -240,27 +236,53 @@ pub async fn import_coco(
     .map_err(|e| ApiError::BadRequest(format!("invalid COCO document: {e}")))?;
     let guard = PathGuard::new(&ds.root)?;
     let mut imported = 0u32;
-    for ann in &doc.annotations {
-        let img = doc
-            .images
-            .iter()
-            .find(|i| i.id == ann.image_id)
-            .ok_or_else(|| ApiError::BadRequest("annotation references unknown image".into()))?;
-        let bbox = coco_to_yolo(ann, img.width, img.height)?;
-        bbox.validate(ds.classes.len())?;
-        let stem = std::path::Path::new(&img.file_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("imported");
-        let rel = format!("labels/{stem}.txt");
-        guard.write(&rel, format!("{}\n", bbox.to_yolo_line()).as_bytes())?;
-        imported += 1;
+    // Group per image: writing one line per annotation into a shared path made
+    // every annotation overwrite the previous one, and `labels/<stem>.txt`
+    // collided across splits (QA review on PR #2, finding #1).
+    for img in &doc.images {
+        let mut yolo = String::new();
+        for ann in doc.annotations.iter().filter(|a| a.image_id == img.id) {
+            let bbox = coco_to_yolo(ann, img.width, img.height)?;
+            bbox.validate(ds.classes.len())?;
+            yolo.push_str(&bbox.to_yolo_line());
+            yolo.push('\n');
+            imported += 1;
+        }
+        if yolo.is_empty() {
+            continue;
+        }
+        let (split, safe_name) = import_target(&img.file_name)?;
+        guard.write(&split.label_rel(&safe_name), yolo.as_bytes())?;
     }
     Ok((
         StatusCode::CREATED,
         Json(json!({"dataset_id": ds.id, "imported_annotations": imported,
-                    "images_in_document": doc.images.len()})),
+                    "images_in_document": doc.images.len(),
+                    "images_with_labels": doc
+                        .images
+                        .iter()
+                        .filter(|i| doc.annotations.iter().any(|a| a.image_id == i.id))
+                        .count()})),
     ))
+}
+
+/// Resolve a COCO `file_name` (either a bare name or a dataset-relative path
+/// such as `images/val/a.ppm`) to its split and safe file name.
+fn import_target(file_name: &str) -> Result<(Split, String), ApiError> {
+    let path = std::path::Path::new(file_name);
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| ApiError::BadRequest(format!("image file_name {file_name:?} is not usable")))?;
+    let split = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => s.to_str(),
+            _ => None,
+        })
+        .find_map(|seg| Split::parse(seg).ok())
+        .unwrap_or(Split::Train);
+    Ok((split, visionagent_tasks::safe_file_name(name)?))
 }
 
 // ---- tasks -------------------------------------------------------------
