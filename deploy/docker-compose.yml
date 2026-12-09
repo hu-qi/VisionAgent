@@ -1,0 +1,23 @@
+services:
+  visionagent:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: visionagent-api:local
+    ports:
+      - "8080:8080"
+    environment:
+      VISIONAGENT_DATA_DIR: /data
+      VISIONAGENT_ARTIFACTS_DIR: /data/artifacts
+      VISIONAGENT_ADDR: 0.0.0.0:8080
+      # optional, all empty by default on purpose
+      HUAWEI_CLOUD_AK: ${HUAWEI_CLOUD_AK:-}
+      HUAWEI_CLOUD_SK: ${HUAWEI_CLOUD_SK:-}
+      HUAWEI_CLOUD_REGION: ${HUAWEI_CLOUD_REGION:-cn-north-4}
+      HUAWEI_DEVKIT_ENDPOINT: ${HUAWEI_DEVKIT_ENDPOINT:-}
+    volumes:
+      - visionagent-data:/data
+    restart: unless-stopped
+
+volumes:
+  visionagent-data:
