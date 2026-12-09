@@ -45,14 +45,14 @@ PY
 }
 
 ANY_RUN="$(mktemp -d "${TMPDIR:-/tmp}/visionagent-smoke-unset.XXXXXX")"
-probe 18090 "$ANY_RUN/data" "no-credentials"
+probe "${VISIONAGENT_SMOKE_PORT:-18090}" "$ANY_RUN/data" "no-credentials"
 
 CONF_RUN="$(mktemp -d "${TMPDIR:-/tmp}/visionagent-smoke-set.XXXXXX")"
 export HUAWEI_CLOUD_AK="smoke-ak"
 export HUAWEI_CLOUD_SK="smoke-sk"
 export HUAWEI_CLOUD_REGION="cn-north-4"
 export HUAWEI_DEVKIT_ENDPOINT="https://devkit.example.invalid"
-probe 18091 "$CONF_RUN/data" "configured"
+probe "${VISIONAGENT_SMOKE_PORT2:-18091}" "$CONF_RUN/data" "configured"
 
 if grep -R "smoke-sk" "$CONF_RUN" 2>/dev/null; then
   echo "[smoke] FAIL secret material persisted to disk" >&2

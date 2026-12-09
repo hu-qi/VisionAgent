@@ -39,10 +39,20 @@ async fn worker(
 ) {
     while let Some(id) = rx.recv().await {
         if run_one(&db, &cfg, id).await {
-            tokio::time::sleep(Duration::from_millis(120)).await;
+            // Exponential backoff between attempts (120ms, 240ms, 480ms, ...),
+            // capped at 2s, so persistent failures do not hot-loop the worker.
+            let attempts = db.task_by_id(id).map(|r| r.attempts).unwrap_or(1);
+            tokio::time::sleep(retry_backoff(attempts)).await;
             let _ = tx.send(id);
         }
     }
+}
+
+/// Delay before re-running a task that has failed `attempts` times.
+fn retry_backoff(attempts: u32) -> Duration {
+    let shift = attempts.saturating_sub(1).min(5);
+    let millis = 120u64.saturating_mul(1u64 << shift);
+    Duration::from_millis(millis.min(2_000))
 }
 
 /// Execute one attempt. Returns `true` when the task was re-queued for retry.
@@ -189,5 +199,13 @@ mod tests {
         let err = execute(&db, &cfg, "nope", &json!({})).unwrap_err();
         assert!(matches!(err, TaskError::Payload(_)));
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn retry_backoff_grows_then_caps() {
+        assert_eq!(retry_backoff(1), Duration::from_millis(120));
+        assert_eq!(retry_backoff(2), Duration::from_millis(240));
+        assert_eq!(retry_backoff(3), Duration::from_millis(480));
+        assert_eq!(retry_backoff(20), Duration::from_millis(2_000), "capped");
     }
 }
