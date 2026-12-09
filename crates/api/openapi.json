@@ -1,0 +1,273 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "VisionAgent API",
+    "version": "0.1.0",
+    "description": "Rust backend for the VisionAgent detect loop: dataset -> train -> evaluate -> export ONNX -> deploy -> detect -> iterate."
+  },
+  "servers": [{ "url": "http://127.0.0.1:8080" }],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Liveness/readiness probe",
+        "responses": { "200": { "description": "ok|degraded with version, db and cloud adapter state" } }
+      }
+    },
+    "/api/runtime": {
+      "get": {
+        "summary": "Runtime configuration (redacted cloud config)",
+        "responses": { "200": { "description": "data dirs, default epochs, cloud adapter summary" } }
+      }
+    },
+    "/api/datasets": {
+      "get": { "summary": "List datasets with image counts", "responses": { "200": { "description": "datasets" } } },
+      "post": {
+        "summary": "Create a dataset",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DatasetCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "created" },
+          "409": { "description": "name already exists" }
+        }
+      }
+    },
+    "/api/datasets/{id}": {
+      "get": {
+        "summary": "Dataset detail with split counts",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "dataset" }, "404": { "description": "not found" } }
+      }
+    },
+    "/api/datasets/{id}/images": {
+      "post": {
+        "summary": "Add one labelled image (PNG or binary PPM, base64)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImageCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "image stored" },
+          "400": { "description": "bad base64, bad label, or path escape" },
+          "415": { "description": "unsupported image format" },
+          "413": { "description": "image too large" }
+        }
+      }
+    },
+    "/api/datasets/{id}/export": {
+      "get": {
+        "summary": "Export annotations as YOLO manifest or COCO document",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["yolo", "coco"] } }
+        ],
+        "responses": { "200": { "description": "export payload" } }
+      }
+    },
+    "/api/datasets/{id}/import": {
+      "post": {
+        "summary": "Import a COCO document into YOLO label files",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "201": { "description": "imported" }, "400": { "description": "invalid document" } }
+      }
+    },
+    "/api/datasets/{id}/reflow": {
+      "post": {
+        "summary": "Data reflow: append items and auto-retrain when threshold reached",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReflowCreate" } } }
+        },
+        "responses": { "200": { "description": "iterate task accepted" } }
+      }
+    },
+    "/api/train": {
+      "post": {
+        "summary": "Queue a training task (idempotent with X-Idempotency-Key)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrainCreate" } } }
+        },
+        "responses": { "200": { "description": "task accepted" }, "400": { "description": "bad payload" }, "404": { "description": "dataset not found" } }
+      }
+    },
+    "/api/evaluate": {
+      "post": {
+        "summary": "Queue an evaluation task for a model against a dataset split",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EvaluateCreate" } } }
+        },
+        "responses": { "200": { "description": "task accepted" } }
+      }
+    },
+    "/api/models": {
+      "get": {
+        "summary": "List models (optionally filtered by dataset_id)",
+        "parameters": [{ "name": "dataset_id", "in": "query", "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "models with metrics" } }
+      }
+    },
+    "/api/models/{id}": {
+      "get": {
+        "summary": "Model detail (artifact dir + metrics)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "model" }, "404": { "description": "not found" } }
+      }
+    },
+    "/api/models/{id}/export": {
+      "post": {
+        "summary": "Re-export the ONNX artifact for a model",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "export task accepted" } }
+      }
+    },
+    "/api/deployments": {
+      "get": { "summary": "List deployments", "responses": { "200": { "description": "deployments" } } },
+      "post": {
+        "summary": "Deploy a model to `local` or `edge`",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeployCreate" } } }
+        },
+        "responses": { "200": { "description": "deploy task accepted" } }
+      }
+    },
+    "/api/deployments/{id}": {
+      "get": {
+        "summary": "Deployment detail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "deployment" }, "404": { "description": "not found" } }
+      }
+    },
+    "/api/deployments/{id}/health": {
+      "get": {
+        "summary": "Deployment health probe (artifact completeness + loadability)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "health" } }
+      }
+    },
+    "/api/tasks": {
+      "get": { "summary": "List the 100 latest tasks", "responses": { "200": { "description": "tasks" } } }
+    },
+    "/api/tasks/{id}": {
+      "get": {
+        "summary": "Task status/result (queued|running|succeeded|failed|cancelled)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "task" }, "404": { "description": "not found" } }
+      }
+    },
+    "/api/events": {
+      "get": { "summary": "Pipeline event log (train/evaluate/deploy/iterate)", "responses": { "200": { "description": "events" } } }
+    },
+    "/v1/detect": {
+      "post": {
+        "summary": "Run detection with a deployed model",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DetectRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "structured detections (normalized [x1,y1,x2,y2])" },
+          "400": { "description": "bad input" },
+          "409": { "description": "model artifact unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DatasetCreate": {
+        "type": "object",
+        "required": ["name", "classes"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 120 },
+          "classes": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      },
+      "ImageCreate": {
+        "type": "object",
+        "required": ["name", "image_base64"],
+        "properties": {
+          "name": { "type": "string", "description": "file name (.png or .ppm)" },
+          "split": { "type": "string", "enum": ["train", "val"], "default": "train" },
+          "image_base64": { "type": "string" },
+          "label": { "type": "string", "description": "YOLO lines: class cx cy w h" }
+        }
+      },
+      "ReflowCreate": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "threshold": { "type": "integer", "default": 2 },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "image_base64", "label"],
+              "properties": {
+                "name": { "type": "string" },
+                "image_base64": { "type": "string" },
+                "label": { "type": "string" },
+                "split": { "type": "string", "enum": ["train", "val"] }
+              }
+            }
+          }
+        }
+      },
+      "TrainCreate": {
+        "type": "object",
+        "required": ["dataset_id"],
+        "properties": {
+          "dataset_id": { "type": "integer" },
+          "epochs": { "type": "integer", "minimum": 1, "maximum": 20000 },
+          "name": { "type": "string" }
+        }
+      },
+      "EvaluateCreate": {
+        "type": "object",
+        "required": ["model_id", "dataset_id"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "dataset_id": { "type": "integer" }
+        }
+      },
+      "DeployCreate": {
+        "type": "object",
+        "required": ["model_id"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "target": { "type": "string", "enum": ["local", "edge"], "default": "local" }
+        }
+      },
+      "DetectRequest": {
+        "type": "object",
+        "required": ["image_base64"],
+        "properties": {
+          "model_id": { "type": "integer" },
+          "deployment_id": { "type": "integer" },
+          "image_base64": { "type": "string" },
+          "conf_threshold": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      },
+      "Detection": {
+        "type": "object",
+        "properties": {
+          "class_id": { "type": "integer" },
+          "class_name": { "type": "string" },
+          "confidence": { "type": "number" },
+          "bbox": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "normalized [x1, y1, x2, y2]"
+          }
+        }
+      }
+    }
+  }
+}
