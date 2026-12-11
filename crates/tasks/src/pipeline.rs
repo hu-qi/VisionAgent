@@ -595,13 +595,10 @@ mod tests {
         assert!(verify_artifact(&dir).is_err());
         std::fs::write(dir.join("model.onnx"), b"onnx").unwrap();
         assert_eq!(verify_artifact(&dir).unwrap().len(), 2);
-        assert_eq!(
-            safe_file_name("../x")
-                .unwrap_err()
-                .to_string()
-                .contains("unsafe"),
-            true
-        );
+        assert!(safe_file_name("../x")
+            .unwrap_err()
+            .to_string()
+            .contains("unsafe"));
         std::fs::remove_dir_all(dir).ok();
     }
 

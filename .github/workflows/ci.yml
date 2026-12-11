@@ -1,7 +1,8 @@
 name: ci
 
-# 本仓此前没有 CI。这里只接**测试门禁**（cargo test），
-# 不接 clippy/fmt —— 那两项当前不干净，且修复方式取决于 MSRV 决策（见 issue #5）。
+# 门禁：fmt --check / clippy -D warnings / MSRV 1.85 / cargo test。
+# 历史：本仓此前没有 CI；PR #6 先接入 cargo test（同时修了 macOS 上必失败的 guard 测试），
+# 本 PR 补齐 fmt 与 clippy 门禁，并把 MSRV 声明变成**被验证**的（issue #5 决策 (a)+(c)）。
 on:
   push:
     branches: [main]
@@ -23,8 +24,32 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
       - name: cargo test
         run: cargo test --workspace --locked
+
+  msrv:
+    # issue #5 决策 (c)：`rust-version` 不能只是声明，要真的能编。
+    # 取依赖实际要求的最低版本（hyper-util 0.1.21 是 edition2024 / rust-version 1.85；
+    # Cargo.lock v4 需 Cargo >= 1.78）。
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.85.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo check @ MSRV
+        run: cargo check --workspace --locked
