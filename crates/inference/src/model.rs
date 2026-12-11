@@ -83,6 +83,8 @@ impl Lcg {
 }
 
 impl TinyDetector {
+    // `u32::is_multiple_of` (clippy::manual_is_multiple_of 建议) 需 1.87，高于本仓 MSRV 1.85，见 issue #5。
+    #[allow(clippy::manual_is_multiple_of)]
     pub fn new(
         classes: Vec<String>,
         grid: u32,
@@ -122,6 +124,8 @@ impl TinyDetector {
         self.classes.len()
     }
 
+    // `u32::is_multiple_of` (clippy::manual_is_multiple_of 建议) 需 1.87，高于本仓 MSRV 1.85，见 issue #5。
+    #[allow(clippy::manual_is_multiple_of)]
     fn check_shape(&self) -> Result<(), InferenceError> {
         let cells = (self.grid * self.grid) as usize;
         if self.classes.is_empty() || self.w_cls.len() != self.classes.len() * 3 {
@@ -195,12 +199,12 @@ impl TinyDetector {
             *v /= cells as f32;
         }
         let mut out = [0f32; 2];
-        for j in 0..2 {
+        for (j, o) in out.iter_mut().enumerate() {
             let mut z = self.b_size[j];
-            for ch in 0..3 {
-                z += self.w_size[ch * 2 + j] * g[ch];
+            for (ch, &g_ch) in g.iter().enumerate() {
+                z += self.w_size[ch * 2 + j] * g_ch;
             }
-            out[j] = sigmoid(z);
+            *o = sigmoid(z);
         }
         Ok(out)
     }
@@ -290,8 +294,8 @@ impl TinyDetector {
                 // size head MSE gradient through sigmoid
                 let mut mean = [0f32; 3];
                 for cell in 0..cells {
-                    for ch in 0..3 {
-                        mean[ch] += s.features[cell * 3 + ch];
+                    for (ch, m) in mean.iter_mut().enumerate() {
+                        *m += s.features[cell * 3 + ch];
                     }
                 }
                 for v in mean.iter_mut() {
@@ -299,16 +303,16 @@ impl TinyDetector {
                 }
                 for j in 0..2 {
                     let mut z = self.b_size[j];
-                    for ch in 0..3 {
-                        z += self.w_size[ch * 2 + j] * mean[ch];
+                    for (ch, &m_ch) in mean.iter().enumerate() {
+                        z += self.w_size[ch * 2 + j] * m_ch;
                     }
                     let p = sigmoid(z);
                     let d = (p - s.size[j]) * p * (1.0 - p) * inv_n;
                     if d == 0.0 {
                         continue;
                     }
-                    for ch in 0..3 {
-                        g_wsize[ch * 2 + j] += d * mean[ch];
+                    for (ch, &m_ch) in mean.iter().enumerate() {
+                        g_wsize[ch * 2 + j] += d * m_ch;
                     }
                     g_bsize[j] += d;
                 }
@@ -569,6 +573,6 @@ mod tests {
     fn detect_rejects_bad_threshold_and_bad_feature_len() {
         let d = TinyDetector::new(vec!["a".into()], 12, 96, 1).unwrap();
         assert!(d.decode(&vec![0.0; 12 * 12 * 3], 1.5).is_err());
-        assert!(d.decode(&vec![0.0; 7], 0.3).is_err());
+        assert!(d.decode(&[0.0; 7], 0.3).is_err());
     }
 }

@@ -147,7 +147,7 @@ async fn image_ingest_rejects_escapes_bad_base64_and_unsupported_formats() {
     let ppm = {
         use base64::Engine;
         let mut buf = b"P6\n8 8\n255\n".to_vec();
-        buf.extend(std::iter::repeat([250u8, 0, 0]).take(64).flatten());
+        buf.extend(std::iter::repeat_n([250u8, 0, 0], 64).flatten());
         base64::engine::general_purpose::STANDARD.encode(buf)
     };
     let (status, _) = call(
@@ -295,7 +295,7 @@ async fn same_file_name_in_different_splits_keeps_separate_labels() {
     let ppm = {
         use base64::Engine;
         let mut buf = b"P6\n8 8\n255\n".to_vec();
-        buf.extend(std::iter::repeat([250u8, 0, 0]).take(64).flatten());
+        buf.extend(std::iter::repeat_n([250u8, 0, 0], 64).flatten());
         base64::engine::general_purpose::STANDARD.encode(buf)
     };
 
@@ -390,7 +390,7 @@ async fn same_stem_different_extension_keeps_distinct_labels() {
     let ppm = {
         use base64::Engine;
         let mut buf = b"P6\n8 8\n255\n".to_vec();
-        buf.extend(std::iter::repeat([250u8, 0, 0]).take(64).flatten());
+        buf.extend(std::iter::repeat_n([250u8, 0, 0], 64).flatten());
         base64::engine::general_purpose::STANDARD.encode(buf)
     };
 

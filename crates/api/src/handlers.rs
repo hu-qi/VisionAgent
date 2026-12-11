@@ -305,13 +305,12 @@ fn idem_header(headers: &HeaderMap, kind: &str) -> Option<String> {
 
 fn submit(st: &AppState, kind: &str, payload: Value, idem: Option<String>) -> ApiResult {
     let (task_id, created) = st.db.create_task(kind, &payload, idem.as_deref())?;
-    if created {
-        let _ = st.executor.submit(task_id);
-    } else if st
-        .db
-        .task_by_id(task_id)
-        .map(|t| t.status == "queued")
-        .unwrap_or(false)
+    if created
+        || st
+            .db
+            .task_by_id(task_id)
+            .map(|t| t.status == "queued")
+            .unwrap_or(false)
     {
         let _ = st.executor.submit(task_id);
     }
