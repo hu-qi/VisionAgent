@@ -110,7 +110,10 @@ mod tests {
     fn accepts_nested_relative_paths() {
         let (g, root) = tmp_guard();
         let p = g.resolve("images/train/a.ppm").unwrap();
-        assert!(p.starts_with(&root));
+        // 与 guard 自己的（已 canonicalize 的）root 比较：macOS 上 `temp_dir()` 是
+        // `/var/folders/...`，canonical 形式是 `/private/var/folders/...`，
+        // 拿未规范化的路径比较会在 macOS 上误报失败（Linux 的 /tmp 通常不是符号链接）。
+        assert!(p.starts_with(g.root()), "resolved {p:?} escaped {}", g.root().display());
         std::fs::remove_dir_all(root).ok();
     }
 
