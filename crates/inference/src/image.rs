@@ -54,6 +54,9 @@ pub fn decode_image(bytes: &[u8]) -> Result<RgbImage, InferenceError> {
     }
 }
 
+// `slice::as_chunks` (clippy::chunks_exact_to_as_chunks 建议) 需 1.88，高于本仓 MSRV 1.85，见 issue #5。
+// MSRV 抬到 1.87/1.88 后可移除本条 allow。
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn decode_png(bytes: &[u8]) -> Result<RgbImage, InferenceError> {
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder
@@ -189,6 +192,9 @@ pub fn letterbox_rgb(img: &RgbImage, size: u32) -> Vec<u8> {
 
 /// Per-cell mean RGB over `grid x grid` cells, exactly matching
 /// AveragePool(kernel=size/grid, stride=size/grid) on the resized input.
+// `u32::is_multiple_of` (clippy::manual_is_multiple_of 建议) 需 1.87，高于本仓 MSRV 1.85，见 issue #5。
+// MSRV 抬到 1.87/1.88 后可移除本条 allow。
+#[allow(clippy::manual_is_multiple_of)]
 pub fn cell_features(
     img: &RgbImage,
     input_size: u32,
