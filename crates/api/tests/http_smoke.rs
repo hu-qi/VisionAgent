@@ -25,7 +25,12 @@ fn tmpdir(tag: &str) -> PathBuf {
 fn state(tag: &str) -> (AppState, PathBuf) {
     let root = tmpdir(tag);
     let db = Arc::new(Db::open_memory().unwrap());
-    let cfg = AppConfig::new(root.join("data"), root.join("artifacts"), "127.0.0.1", 18099);
+    let cfg = AppConfig::new(
+        root.join("data"),
+        root.join("artifacts"),
+        "127.0.0.1",
+        18099,
+    );
     (AppState::new(db, cfg), root)
 }
 
@@ -44,7 +49,8 @@ async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (
     let value = if bytes.is_empty() {
         Value::Null
     } else {
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}))
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}))
     };
     (status, value)
 }
@@ -110,7 +116,10 @@ async fn image_ingest_rejects_escapes_bad_base64_and_unsupported_formats() {
         Some(json!({"name": "img", "classes": ["a"]})),
     )
     .await;
-    let uri = format!("/api/datasets/{}/images", ds["dataset_id"].as_i64().unwrap());
+    let uri = format!(
+        "/api/datasets/{}/images",
+        ds["dataset_id"].as_i64().unwrap()
+    );
 
     let (status, _) = call(
         &app,
@@ -148,7 +157,11 @@ async fn image_ingest_rejects_escapes_bad_base64_and_unsupported_formats() {
         Some(json!({"name": "../evil.png", "image_base64": ppm})),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "path traversal must be rejected");
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "path traversal must be rejected"
+    );
 
     // an out-of-range class id in the label is a 400
     let (status, _) = call(
@@ -174,7 +187,10 @@ async fn image_ingest_rejects_escapes_bad_base64_and_unsupported_formats() {
     let (status, export) = call(
         &app,
         Method::GET,
-        &format!("/api/datasets/{}/export?format=yolo", ds["dataset_id"].as_i64().unwrap()),
+        &format!(
+            "/api/datasets/{}/export?format=yolo",
+            ds["dataset_id"].as_i64().unwrap()
+        ),
         None,
     )
     .await;
@@ -189,7 +205,13 @@ async fn task_submission_is_idempotent_and_validated() {
     let (st, root) = state("tasks");
     let app = router(st);
     // unknown dataset -> 404 before queueing
-    let (status, _) = call(&app, Method::POST, "/api/train", Some(json!({"dataset_id": 4242}))).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/train",
+        Some(json!({"dataset_id": 4242})),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     let (status, _) = call(&app, Method::POST, "/api/train", Some(json!({}))).await;
@@ -243,7 +265,10 @@ async fn deployments_and_reflow_require_existing_resources() {
     let (status, _) = call(
         &app,
         Method::POST,
-        &format!("/api/datasets/{}/reflow", ds["dataset_id"].as_i64().unwrap()),
+        &format!(
+            "/api/datasets/{}/reflow",
+            ds["dataset_id"].as_i64().unwrap()
+        ),
         Some(json!({"items": []})),
     )
     .await;
@@ -278,8 +303,10 @@ async fn same_file_name_in_different_splits_keeps_separate_labels() {
         &app,
         Method::POST,
         &uri,
-        Some(json!({"name": "frame.ppm", "split": "train", "image_base64": ppm,
-                    "label": "0 0.5 0.5 0.2 0.2"})),
+        Some(
+            json!({"name": "frame.ppm", "split": "train", "image_base64": ppm,
+                    "label": "0 0.5 0.5 0.2 0.2"}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -287,31 +314,48 @@ async fn same_file_name_in_different_splits_keeps_separate_labels() {
         &app,
         Method::POST,
         &uri,
-        Some(json!({"name": "frame.ppm", "split": "val", "image_base64": ppm,
-                    "label": "1 0.25 0.25 0.1 0.1\n1 0.75 0.75 0.1 0.1"})),
+        Some(
+            json!({"name": "frame.ppm", "split": "val", "image_base64": ppm,
+                    "label": "1 0.25 0.25 0.1 0.1\n1 0.75 0.75 0.1 0.1"}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    assert_ne!(train["rel_path"], val["rel_path"], "media paths must be split-scoped");
-    assert_ne!(train["label_path"], val["label_path"], "label paths must be split-scoped");
+    assert_ne!(
+        train["rel_path"], val["rel_path"],
+        "media paths must be split-scoped"
+    );
+    assert_ne!(
+        train["label_path"], val["label_path"],
+        "label paths must be split-scoped"
+    );
     assert_eq!(train["label_path"], "labels/train/frame.ppm.txt");
     assert_eq!(val["label_path"], "labels/val/frame.ppm.txt");
 
     let ds_root = root.join("data").join("datasets").join("dup");
-    let train_body = std::fs::read_to_string(ds_root.join(train["label_path"].as_str().unwrap())).unwrap();
-    let val_body = std::fs::read_to_string(ds_root.join(val["label_path"].as_str().unwrap())).unwrap();
-    assert_eq!(train_body.lines().count(), 1, "train annotation must survive");
+    let train_body =
+        std::fs::read_to_string(ds_root.join(train["label_path"].as_str().unwrap())).unwrap();
+    let val_body =
+        std::fs::read_to_string(ds_root.join(val["label_path"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        train_body.lines().count(),
+        1,
+        "train annotation must survive"
+    );
     assert_eq!(val_body.lines().count(), 2, "val annotations must survive");
 
-    let (status, export) = call(&app, Method::GET, &format!("/api/datasets/{ds_id}/export"), None).await;
+    let (status, export) = call(
+        &app,
+        Method::GET,
+        &format!("/api/datasets/{ds_id}/export"),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let files = export["files"].as_array().unwrap();
     assert_eq!(files.len(), 2, "both splits must be exported");
-    let labels: Vec<&str> = files
-        .iter()
-        .map(|f| f["label"].as_str().unwrap())
-        .collect();
+    let labels: Vec<&str> = files.iter().map(|f| f["label"].as_str().unwrap()).collect();
     assert_ne!(labels[0], labels[1]);
     let bodies: Vec<&str> = files
         .iter()
@@ -354,8 +398,10 @@ async fn same_stem_different_extension_keeps_distinct_labels() {
         &app,
         Method::POST,
         &uri,
-        Some(json!({"name": "pic.png", "split": "train", "image_base64": ppm,
-                    "label": "0 0.5 0.5 0.2 0.2"})),
+        Some(
+            json!({"name": "pic.png", "split": "train", "image_base64": ppm,
+                    "label": "0 0.5 0.5 0.2 0.2"}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -363,20 +409,34 @@ async fn same_stem_different_extension_keeps_distinct_labels() {
         &app,
         Method::POST,
         &uri,
-        Some(json!({"name": "pic.ppm", "split": "train", "image_base64": ppm,
-                    "label": ""})),
+        Some(
+            json!({"name": "pic.ppm", "split": "train", "image_base64": ppm,
+                    "label": ""}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    assert_ne!(png["label_path"], ppm_row["label_path"], "extensions must not collide on a label file");
+    assert_ne!(
+        png["label_path"], ppm_row["label_path"],
+        "extensions must not collide on a label file"
+    );
     assert_eq!(png["label_path"], "labels/train/pic.png.txt");
     assert_eq!(ppm_row["label_path"], "labels/train/pic.ppm.txt");
 
     let ds_root = root.join("data").join("datasets").join("stem");
-    let png_body = std::fs::read_to_string(ds_root.join(png["label_path"].as_str().unwrap())).unwrap();
-    let ppm_body = std::fs::read_to_string(ds_root.join(ppm_row["label_path"].as_str().unwrap())).unwrap();
-    assert_eq!(png_body.lines().count(), 1, "the earlier png annotation must survive");
-    assert_eq!(ppm_body, "", "the later empty ppm label must not clobber the png");
+    let png_body =
+        std::fs::read_to_string(ds_root.join(png["label_path"].as_str().unwrap())).unwrap();
+    let ppm_body =
+        std::fs::read_to_string(ds_root.join(ppm_row["label_path"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        png_body.lines().count(),
+        1,
+        "the earlier png annotation must survive"
+    );
+    assert_eq!(
+        ppm_body, "",
+        "the later empty ppm label must not clobber the png"
+    );
     std::fs::remove_dir_all(root).ok();
 }

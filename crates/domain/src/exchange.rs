@@ -40,7 +40,10 @@ impl CocoDoc {
         classes
             .iter()
             .enumerate()
-            .map(|(i, name)| CocoCategory { id: i as u32, name: name.clone() })
+            .map(|(i, name)| CocoCategory {
+                id: i as u32,
+                name: name.clone(),
+            })
             .collect()
     }
 }
@@ -77,11 +80,15 @@ pub fn yolo_to_coco(
 /// Convert one absolute COCO annotation back into a normalized YOLO box.
 pub fn coco_to_yolo(ann: &CocoAnnotation, img_w: u32, img_h: u32) -> Result<BBox, DomainError> {
     if img_w == 0 || img_h == 0 {
-        return Err(DomainError::InvalidDataset("image dimensions must be > 0".into()));
+        return Err(DomainError::InvalidDataset(
+            "image dimensions must be > 0".into(),
+        ));
     }
     let [x, y, w, h] = ann.bbox;
     if !(w.is_finite() && h.is_finite() && x.is_finite() && y.is_finite()) || w <= 0.0 || h <= 0.0 {
-        return Err(DomainError::InvalidAnnotation("non-positive bbox in COCO input".into()));
+        return Err(DomainError::InvalidAnnotation(
+            "non-positive bbox in COCO input".into(),
+        ));
     }
     Ok(BBox::new(
         ann.category_id,
@@ -138,7 +145,11 @@ mod tests {
 
     #[test]
     fn data_yaml_contains_class_names() {
-        let y = yolo_data_yaml(&["red".into(), "green".into()], "images/train", "images/val");
+        let y = yolo_data_yaml(
+            &["red".into(), "green".into()],
+            "images/train",
+            "images/val",
+        );
         assert!(y.contains("nc: 2"));
         assert!(y.contains("\"green\""));
     }

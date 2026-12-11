@@ -7,7 +7,9 @@ use axum::Json;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use visionagent_domain::exchange::{coco_to_yolo, yolo_data_yaml, yolo_to_coco, CocoDoc, CocoImage};
+use visionagent_domain::exchange::{
+    coco_to_yolo, yolo_data_yaml, yolo_to_coco, CocoDoc, CocoImage,
+};
 use visionagent_domain::{annotation::parse_label_file, Dataset, PathGuard, Split};
 
 use crate::error::ApiError;
@@ -114,10 +116,7 @@ pub async fn list_datasets(State(st): State<AppState>) -> ApiResult {
     Ok(Json(json!({"datasets": out})))
 }
 
-pub async fn get_dataset(
-    State(st): State<AppState>,
-    Path(id): Path<i64>,
-) -> ApiResult {
+pub async fn get_dataset(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     let ds = st.db.dataset_by_id(id)?;
     let (train, val) = st.db.count_images(id)?;
     Ok(Json(json!({
@@ -136,7 +135,10 @@ pub async fn add_image(
         .get("name")
         .and_then(|v| v.as_str())
         .ok_or_else(|| ApiError::BadRequest("field `name` is required".into()))?;
-    let split = body.get("split").and_then(|v| v.as_str()).unwrap_or("train");
+    let split = body
+        .get("split")
+        .and_then(|v| v.as_str())
+        .unwrap_or("train");
     let split = Split::parse(split)?;
     let image_b64 = body
         .get("image_base64")
@@ -152,7 +154,10 @@ pub async fn add_image(
     let rel_image = split.image_rel(&safe_name);
     let rel_label = split.label_rel(&safe_name);
     guard.write(&rel_image, &bytes)?;
-    let yolo: String = boxes.iter().map(|b| format!("{}\n", b.to_yolo_line())).collect();
+    let yolo: String = boxes
+        .iter()
+        .map(|b| format!("{}\n", b.to_yolo_line()))
+        .collect();
     guard.write(&rel_label, yolo.as_bytes())?;
     let image_id = st.db.insert_image(&visionagent_storage::ImageRow {
         id: 0,
@@ -198,8 +203,9 @@ pub async fn export_dataset(
             width: row.width,
             height: row.height,
         });
-        coco.annotations
-            .extend(yolo_to_coco(image_id, row.width, row.height, &boxes, next_ann));
+        coco.annotations.extend(yolo_to_coco(
+            image_id, row.width, row.height, &boxes, next_ann,
+        ));
         next_ann += boxes.len() as i64;
         files.push(json!({
             "split": row.split, "image": row.rel_path, "label": row.label_path,
@@ -214,7 +220,9 @@ pub async fn export_dataset(
             "data_yaml": yolo_data_yaml(&ds.classes, "images/train", "images/val"),
             "files": files,
         }))),
-        "coco" => Ok(Json(json!({"format": "coco", "dataset": ds.name, "coco": coco}))),
+        "coco" => Ok(Json(
+            json!({"format": "coco", "dataset": ds.name, "coco": coco}),
+        )),
         other => Err(ApiError::BadRequest(format!(
             "format {other:?} unsupported (yolo|coco)"
         ))),
@@ -256,13 +264,15 @@ pub async fn import_coco(
     }
     Ok((
         StatusCode::CREATED,
-        Json(json!({"dataset_id": ds.id, "imported_annotations": imported,
+        Json(
+            json!({"dataset_id": ds.id, "imported_annotations": imported,
                     "images_in_document": doc.images.len(),
                     "images_with_labels": doc
                         .images
                         .iter()
                         .filter(|i| doc.annotations.iter().any(|a| a.image_id == i.id))
-                        .count()})),
+                        .count()}),
+        ),
     ))
 }
 
@@ -270,10 +280,9 @@ pub async fn import_coco(
 /// such as `images/val/a.ppm`) to its split and safe file name.
 fn import_target(file_name: &str) -> Result<(Split, String), ApiError> {
     let path = std::path::Path::new(file_name);
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| ApiError::BadRequest(format!("image file_name {file_name:?} is not usable")))?;
+    let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
+        ApiError::BadRequest(format!("image file_name {file_name:?} is not usable"))
+    })?;
     let split = path
         .components()
         .filter_map(|c| match c {
@@ -356,10 +365,7 @@ pub async fn evaluate(
     )
 }
 
-pub async fn export_model(
-    State(st): State<AppState>,
-    Path(id): Path<i64>,
-) -> ApiResult {
+pub async fn export_model(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     st.db.model_by_id(id)?;
     submit(&st, "export", json!({"model_id": id}), None)
 }
@@ -373,7 +379,10 @@ pub async fn create_deployment(
         .get("model_id")
         .and_then(|v| v.as_i64())
         .ok_or_else(|| ApiError::BadRequest("field `model_id` is required".into()))?;
-    let target = body.get("target").and_then(|v| v.as_str()).unwrap_or("local");
+    let target = body
+        .get("target")
+        .and_then(|v| v.as_str())
+        .unwrap_or("local");
     st.db.model_by_id(model_id)?;
     submit(
         &st,
@@ -415,7 +424,9 @@ pub async fn reflow(
 
 pub async fn list_tasks(State(st): State<AppState>) -> ApiResult {
     let rows = st.db.list_tasks(100)?;
-    Ok(Json(json!({"tasks": rows.iter().map(task_json).collect::<Vec<_>>()})))
+    Ok(Json(
+        json!({"tasks": rows.iter().map(task_json).collect::<Vec<_>>()}),
+    ))
 }
 
 pub async fn get_task(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult {

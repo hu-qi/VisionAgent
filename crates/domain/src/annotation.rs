@@ -15,13 +15,21 @@ const EPS: f32 = 1e-4;
 
 impl BBox {
     pub fn new(class_id: u32, cx: f32, cy: f32, w: f32, h: f32) -> Self {
-        Self { class_id, cx, cy, w, h }
+        Self {
+            class_id,
+            cx,
+            cy,
+            w,
+            h,
+        }
     }
 
     /// Validate ranges and reject degenerate boxes.
     pub fn validate(&self, class_count: usize) -> Result<(), DomainError> {
         if class_count == 0 {
-            return Err(DomainError::InvalidAnnotation("dataset has no classes".into()));
+            return Err(DomainError::InvalidAnnotation(
+                "dataset has no classes".into(),
+            ));
         }
         if self.class_id as usize >= class_count {
             return Err(DomainError::InvalidAnnotation(format!(
@@ -31,12 +39,16 @@ impl BBox {
         }
         for (name, v) in [("cx", self.cx), ("cy", self.cy)] {
             if !v.is_finite() || !(0.0..=1.0).contains(&v) {
-                return Err(DomainError::InvalidAnnotation(format!("{name}={v} not in [0,1]")));
+                return Err(DomainError::InvalidAnnotation(format!(
+                    "{name}={v} not in [0,1]"
+                )));
             }
         }
         for (name, v) in [("w", self.w), ("h", self.h)] {
             if !v.is_finite() || v <= 0.0 || v > 1.0 {
-                return Err(DomainError::InvalidAnnotation(format!("{name}={v} not in (0,1]")));
+                return Err(DomainError::InvalidAnnotation(format!(
+                    "{name}={v} not in (0,1]"
+                )));
             }
         }
         if self.cx - self.w / 2.0 < -EPS

@@ -136,7 +136,13 @@ pub fn execute(db: &Db, cfg: &TaskConfig, kind: &str, payload: &Value) -> Result
                 .cloned()
                 .unwrap_or_default();
             let threshold = payload_u32(payload, "threshold", 2)?;
-            iterate_dataset(db, cfg, payload_i64(payload, "dataset_id")?, &items, threshold)
+            iterate_dataset(
+                db,
+                cfg,
+                payload_i64(payload, "dataset_id")?,
+                &items,
+                threshold,
+            )
         }
         other => Err(TaskError::Payload(format!("unknown task kind {other:?}"))),
     }
@@ -153,7 +159,8 @@ mod tests {
     use visionagent_domain::time::now_ms;
 
     fn tmpdir(tag: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("va-exec-{}-{}-{tag}", std::process::id(), now_ms()));
+        let p =
+            std::env::temp_dir().join(format!("va-exec-{}-{}-{tag}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&p).unwrap();
         p
     }

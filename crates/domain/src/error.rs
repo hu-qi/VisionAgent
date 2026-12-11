@@ -11,7 +11,10 @@ pub enum DomainError {
     #[error("path escapes managed root: {0}")]
     PathEscape(String),
     #[error("invalid task transition: {from:?} -> {to:?}")]
-    InvalidTransition { from: crate::TaskStatus, to: crate::TaskStatus },
+    InvalidTransition {
+        from: crate::TaskStatus,
+        to: crate::TaskStatus,
+    },
     #[error("unsupported exchange format: {0}")]
     UnsupportedFormat(String),
     #[error("io error: {0}")]

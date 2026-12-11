@@ -78,7 +78,10 @@ impl Db {
         let conn = Connection::open(&path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
-        let db = Db { conn: Arc::new(Mutex::new(conn)), path };
+        let db = Db {
+            conn: Arc::new(Mutex::new(conn)),
+            path,
+        };
         db.migrate()?;
         Ok(db)
     }
@@ -97,7 +100,10 @@ impl Db {
         &self.path
     }
 
-    fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T, StorageError>) -> Result<T, StorageError> {
+    fn with<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, StorageError>,
+    ) -> Result<T, StorageError> {
         let guard = self
             .conn
             .lock()
@@ -204,19 +210,24 @@ impl Db {
             )
             .optional()?
             .and_then(|(id, name, classes, root, ms)| {
-                serde_json::from_str(&classes).ok().map(|classes| visionagent_domain::Dataset {
-                    id,
-                    name,
-                    classes,
-                    root,
-                    created_at_ms: ms,
-                })
+                serde_json::from_str(&classes)
+                    .ok()
+                    .map(|classes| visionagent_domain::Dataset {
+                        id,
+                        name,
+                        classes,
+                        root,
+                        created_at_ms: ms,
+                    })
             })
             .ok_or_else(|| StorageError::NotFound(format!("dataset {id}")))
         })
     }
 
-    pub fn dataset_by_name(&self, name: &str) -> Result<Option<visionagent_domain::Dataset>, StorageError> {
+    pub fn dataset_by_name(
+        &self,
+        name: &str,
+    ) -> Result<Option<visionagent_domain::Dataset>, StorageError> {
         let id: Option<i64> = self.with(|c| {
             Ok(c.query_row(
                 "SELECT id FROM datasets WHERE name=?1",
@@ -260,7 +271,11 @@ impl Db {
         })
     }
 
-    pub fn list_images(&self, dataset_id: i64, split: Option<&str>) -> Result<Vec<ImageRow>, StorageError> {
+    pub fn list_images(
+        &self,
+        dataset_id: i64,
+        split: Option<&str>,
+    ) -> Result<Vec<ImageRow>, StorageError> {
         self.with(|c| {
             let sql = if split.is_some() {
                 "SELECT id,dataset_id,split,rel_path,label_path,width,height FROM images
@@ -295,7 +310,8 @@ impl Db {
                 "SELECT COALESCE(SUM(split='train'),0), COALESCE(SUM(split='val'),0)
                  FROM images WHERE dataset_id=?1",
             )?;
-            let (t, v): (i64, i64) = st.query_row(params![dataset_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let (t, v): (i64, i64) =
+                st.query_row(params![dataset_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok((t as u32, v as u32))
         })
     }
@@ -356,7 +372,8 @@ impl Db {
         let ids: Vec<i64> = self.with(|c| {
             let rows = match dataset_id {
                 Some(d) => {
-                    let mut st = c.prepare("SELECT id FROM models WHERE dataset_id=?1 ORDER BY id DESC")?;
+                    let mut st =
+                        c.prepare("SELECT id FROM models WHERE dataset_id=?1 ORDER BY id DESC")?;
                     let rows = st.query_map(params![d], |r| r.get(0))?;
                     rows.collect::<Result<Vec<i64>, _>>()?
                 }
@@ -387,7 +404,11 @@ impl Db {
         }
     }
 
-    pub fn update_model_metrics(&self, id: i64, metrics: &serde_json::Value) -> Result<(), StorageError> {
+    pub fn update_model_metrics(
+        &self,
+        id: i64,
+        metrics: &serde_json::Value,
+    ) -> Result<(), StorageError> {
         self.with(|c| {
             c.execute(
                 "UPDATE models SET metrics=?2 WHERE id=?1",
@@ -410,7 +431,13 @@ impl Db {
             c.execute(
                 "INSERT INTO deployments(model_id,target,endpoint,status,created_at_ms)
                  VALUES (?1,?2,?3,?4,?5)",
-                params![model_id, target, endpoint, status, visionagent_domain::time::now_ms()],
+                params![
+                    model_id,
+                    target,
+                    endpoint,
+                    status,
+                    visionagent_domain::time::now_ms()
+                ],
             )?;
             Ok(c.last_insert_rowid())
         })
@@ -541,7 +568,10 @@ impl Db {
                 "UPDATE tasks SET attempts=attempts+1, updated_at_ms=?2 WHERE id=?1",
                 params![id, visionagent_domain::time::now_ms()],
             )?;
-            let n: u32 = c.query_row("SELECT attempts FROM tasks WHERE id=?1", params![id], |r| r.get(0))?;
+            let n: u32 =
+                c.query_row("SELECT attempts FROM tasks WHERE id=?1", params![id], |r| {
+                    r.get(0)
+                })?;
             Ok(n)
         })
     }
@@ -570,11 +600,19 @@ impl Db {
 
     // ---- events ---------------------------------------------------------
 
-    pub fn record_event(&self, kind: &str, payload: &serde_json::Value) -> Result<i64, StorageError> {
+    pub fn record_event(
+        &self,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Result<i64, StorageError> {
         self.with(|c| {
             c.execute(
                 "INSERT INTO events(kind,payload,created_at_ms) VALUES (?1,?2,?3)",
-                params![kind, payload.to_string(), visionagent_domain::time::now_ms()],
+                params![
+                    kind,
+                    payload.to_string(),
+                    visionagent_domain::time::now_ms()
+                ],
             )?;
             Ok(c.last_insert_rowid())
         })
@@ -622,7 +660,8 @@ mod tests {
     }
 
     fn ds(name: &str) -> visionagent_domain::Dataset {
-        visionagent_domain::Dataset::new(name, vec!["a".into(), "b".into()], "/tmp/x".into()).unwrap()
+        visionagent_domain::Dataset::new(name, vec!["a".into(), "b".into()], "/tmp/x".into())
+            .unwrap()
     }
 
     #[test]
@@ -634,8 +673,14 @@ mod tests {
         assert_eq!(got.classes, vec!["a".to_string(), "b".to_string()]);
         assert!(db.dataset_by_id(999).is_err());
         assert_eq!(db.list_datasets().unwrap().len(), 1);
-        assert!(db.insert_dataset(&ds("one")).is_err(), "unique name enforced");
-        for (i, split) in [("train", "train"), ("train", "train"), ("val", "val")].iter().enumerate() {
+        assert!(
+            db.insert_dataset(&ds("one")).is_err(),
+            "unique name enforced"
+        );
+        for (i, split) in [("train", "train"), ("train", "train"), ("val", "val")]
+            .iter()
+            .enumerate()
+        {
             db.insert_image(&ImageRow {
                 id: 0,
                 dataset_id: id,
@@ -680,8 +725,13 @@ mod tests {
         assert_eq!(id, id2);
         assert_eq!(db.bump_attempts(id).unwrap(), 1);
         db.set_task_status(id, "running").unwrap();
-        db.finish_task(id, "succeeded", Some(&serde_json::json!({"ok": true})), None)
-            .unwrap();
+        db.finish_task(
+            id,
+            "succeeded",
+            Some(&serde_json::json!({"ok": true})),
+            None,
+        )
+        .unwrap();
         let t = db.task_by_id(id).unwrap();
         assert_eq!(t.status, "succeeded");
         assert_eq!(t.attempts, 1);
@@ -694,7 +744,13 @@ mod tests {
         let db = db();
         let ds_id = db.insert_dataset(&ds("m")).unwrap();
         let mid = db
-            .insert_model(ds_id, "v1", &["a".into()], "/tmp/art", Some(&serde_json::json!({"map50":0.9})))
+            .insert_model(
+                ds_id,
+                "v1",
+                &["a".into()],
+                "/tmp/art",
+                Some(&serde_json::json!({"map50":0.9})),
+            )
             .unwrap();
         let m = db.model_by_id(mid).unwrap();
         assert_eq!(m.artifact_dir, "/tmp/art");
@@ -703,10 +759,13 @@ mod tests {
         // regression: hydration must not re-enter the connection lock
         assert_eq!(db.list_models(None).unwrap().len(), 1);
         assert_eq!(db.list_models(Some(ds_id)).unwrap().len(), 1);
-        let dep = db.insert_deployment(mid, "local", "http://127.0.0.1:8080/v1/detect", "ready").unwrap();
+        let dep = db
+            .insert_deployment(mid, "local", "http://127.0.0.1:8080/v1/detect", "ready")
+            .unwrap();
         assert_eq!(db.deployment_by_id(dep).unwrap().target, "local");
         assert_eq!(db.list_deployments().unwrap().len(), 1);
-        db.record_event("iterate", &serde_json::json!({"n": 3})).unwrap();
+        db.record_event("iterate", &serde_json::json!({"n": 3}))
+            .unwrap();
         assert_eq!(db.list_events(10).unwrap().len(), 1);
     }
 }

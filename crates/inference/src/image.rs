@@ -23,7 +23,11 @@ impl RgbImage {
                 data.len()
             )));
         }
-        Ok(Self { width, height, data })
+        Ok(Self {
+            width,
+            height,
+            data,
+        })
     }
 
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
@@ -259,10 +263,16 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_format_truncated_raster_and_oversize() {
-        assert_eq!(decode_image(b"GIF89a...."), Err(InferenceError::UnsupportedFormat));
+        assert_eq!(
+            decode_image(b"GIF89a...."),
+            Err(InferenceError::UnsupportedFormat)
+        );
         assert!(decode_image(b"P6\n4 4\n255\n\x01\x02").is_err());
         let big = vec![0u8; MAX_IMAGE_BYTES + 1];
-        assert!(matches!(decode_image(&big), Err(InferenceError::TooLarge(_))));
+        assert!(matches!(
+            decode_image(&big),
+            Err(InferenceError::TooLarge(_))
+        ));
     }
 
     #[test]

@@ -47,7 +47,8 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: Arc<Db>, cfg: AppConfig) -> Self {
-        let mut task_cfg = TaskConfig::new(cfg.data_dir.join("datasets"), cfg.artifacts_dir.clone());
+        let mut task_cfg =
+            TaskConfig::new(cfg.data_dir.join("datasets"), cfg.artifacts_dir.clone());
         task_cfg.api_base = format!("http://{}:{}", cfg.host, cfg.port);
         let cfg = Arc::new(cfg);
         let task_cfg = Arc::new(task_cfg);
@@ -91,7 +92,10 @@ pub fn router(state: AppState) -> Router {
             post(handlers::create_deployment).get(handlers::list_deployments),
         )
         .route("/api/deployments/:id", get(handlers::get_deployment))
-        .route("/api/deployments/:id/health", get(handlers::deployment_health))
+        .route(
+            "/api/deployments/:id/health",
+            get(handlers::deployment_health),
+        )
         .route("/api/tasks", get(handlers::list_tasks))
         .route("/api/tasks/:id", get(handlers::get_task))
         .route("/api/events", get(handlers::list_events))

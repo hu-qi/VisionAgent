@@ -68,7 +68,9 @@ fn sigmoid(x: f32) -> f32 {
 struct Lcg(u64);
 impl Lcg {
     fn new(seed: u64) -> Self {
-        Lcg(seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407))
+        Lcg(seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407))
     }
     fn next_f32(&mut self) -> f32 {
         self.0 = self
@@ -81,9 +83,16 @@ impl Lcg {
 }
 
 impl TinyDetector {
-    pub fn new(classes: Vec<String>, grid: u32, input_size: u32, seed: u64) -> Result<Self, InferenceError> {
+    pub fn new(
+        classes: Vec<String>,
+        grid: u32,
+        input_size: u32,
+        seed: u64,
+    ) -> Result<Self, InferenceError> {
         if classes.is_empty() {
-            return Err(InferenceError::ModelInvalid("model needs at least one class".into()));
+            return Err(InferenceError::ModelInvalid(
+                "model needs at least one class".into(),
+            ));
         }
         if grid == 0 || input_size == 0 || input_size % grid != 0 {
             return Err(InferenceError::ModelInvalid(format!(
@@ -172,7 +181,9 @@ impl TinyDetector {
         self.check_shape()?;
         let cells = (self.grid * self.grid) as usize;
         if features.len() != cells * 3 {
-            return Err(InferenceError::InvalidInput("feature length mismatch".into()));
+            return Err(InferenceError::InvalidInput(
+                "feature length mismatch".into(),
+            ));
         }
         let mut g = [0f32; 3];
         for cell in 0..cells {
@@ -200,8 +211,12 @@ impl TinyDetector {
         let n_cls = self.classes.len();
         let mut heat = vec![0f32; (grid * grid) as usize * n_cls];
         for b in boxes {
-            let gx = ((b.cx * grid as f32) - 0.5).round().clamp(0.0, (grid - 1) as f32);
-            let gy = ((b.cy * grid as f32) - 0.5).round().clamp(0.0, (grid - 1) as f32);
+            let gx = ((b.cx * grid as f32) - 0.5)
+                .round()
+                .clamp(0.0, (grid - 1) as f32);
+            let gy = ((b.cy * grid as f32) - 0.5)
+                .round()
+                .clamp(0.0, (grid - 1) as f32);
             let k = (b.class_id as usize).min(n_cls - 1);
             for oy in -1..=1 {
                 for ox in -1..=1 {
@@ -228,7 +243,11 @@ impl TinyDetector {
                 (boxes.iter().map(|b| b.h).sum::<f32>() / n).clamp(0.02, 1.0),
             ]
         };
-        Sample { features, heat, size }
+        Sample {
+            features,
+            heat,
+            size,
+        }
     }
 
     /// Full-batch gradient descent with momentum. Deterministic.
@@ -394,7 +413,8 @@ impl TinyDetector {
                                 continue;
                             }
                             if (ox != 0 || oy != 0)
-                                && heat[(y as usize * grid as usize + x as usize) * n_cls + k] > score
+                                && heat[(y as usize * grid as usize + x as usize) * n_cls + k]
+                                    > score
                             {
                                 is_peak = false;
                                 break 'win;
@@ -415,8 +435,7 @@ impl TinyDetector {
                             if x < 0 || y < 0 || x >= grid as i32 || y >= grid as i32 {
                                 continue;
                             }
-                            let w = heat
-                                [(y as usize * grid as usize + x as usize) * n_cls + k]
+                            let w = heat[(y as usize * grid as usize + x as usize) * n_cls + k]
                                 .max(0.0);
                             wsum += w;
                             cx += w * (x as f32 + 0.5);
@@ -426,7 +445,10 @@ impl TinyDetector {
                     let (cx, cy) = if wsum > 0.0 {
                         (cx / wsum / grid as f32, cy / wsum / grid as f32)
                     } else {
-                        ((gx as f32 + 0.5) / grid as f32, (gy as f32 + 0.5) / grid as f32)
+                        (
+                            (gx as f32 + 0.5) / grid as f32,
+                            (gy as f32 + 0.5) / grid as f32,
+                        )
                     };
                     let (bw, bh) = (size[0].max(0.02), size[1].max(0.02));
                     let x1 = (cx - bw / 2.0).clamp(0.0, 1.0);
@@ -479,7 +501,12 @@ mod tests {
     use super::*;
 
     fn det(class_id: u32, conf: f32, bbox: [f32; 4]) -> Detection {
-        Detection { class_id, class_name: "c".into(), confidence: conf, bbox }
+        Detection {
+            class_id,
+            class_name: "c".into(),
+            confidence: conf,
+            bbox,
+        }
     }
 
     #[test]
@@ -520,7 +547,13 @@ mod tests {
         feats[cell * 3 + 2] = 0.0;
         let samples = vec![d.sample(
             feats.clone(),
-            &[GtBox { class_id: 0, cx: 2.5 / 12.0, cy: 3.5 / 12.0, w: 0.2, h: 0.2 }],
+            &[GtBox {
+                class_id: 0,
+                cx: 2.5 / 12.0,
+                cy: 3.5 / 12.0,
+                w: 0.2,
+                h: 0.2,
+            }],
         )];
         let before = d.heatmap(&feats).unwrap();
         d.train(&samples, 300, 0.2);

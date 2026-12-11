@@ -87,10 +87,18 @@ struct Tensor {
 
 impl Tensor {
     fn floats(name: &'static str, dims: Vec<i64>, data: Vec<f32>) -> Self {
-        Tensor { name, dims, data: Data::Floats(data) }
+        Tensor {
+            name,
+            dims,
+            data: Data::Floats(data),
+        }
     }
     fn ints(name: &'static str, dims: Vec<i64>, data: Vec<i64>) -> Self {
-        Tensor { name, dims, data: Data::Ints(data) }
+        Tensor {
+            name,
+            dims,
+            data: Data::Ints(data),
+        }
     }
     fn encode(&self) -> Vec<u8> {
         let mut p = Pb::new();
@@ -218,19 +226,20 @@ pub fn export_onnx(detector: &TinyDetector) -> Result<Vec<u8>, InferenceError> {
             attr_ints("strides", &[block, block]),
             attr_int("count_include_pad", 1),
         ]),
-        Node::new("to_nhwc", "Transpose", &["cellmap"], &["nhwc"]).with(vec![attr_ints(
-            "perm",
-            &[0, 2, 3, 1],
-        )]),
+        Node::new("to_nhwc", "Transpose", &["cellmap"], &["nhwc"])
+            .with(vec![attr_ints("perm", &[0, 2, 3, 1])]),
         Node::new("flatten", "Reshape", &["nhwc", "flat_shape"], &["flat"]),
         Node::new("cls_matmul", "MatMul", &["flat", "w_cls"], &["cls_mm"]),
         Node::new("cls_bias", "Add", &["cls_mm", "b_cls"], &["cls_logits"]),
         Node::new("cls_act", "Sigmoid", &["cls_logits"], &["heat_flat"]),
-        Node::new("heat_out", "Reshape", &["heat_flat", "heat_shape"], &["heatmap"]),
-        Node::new("global_mean", "ReduceMean", &["nhwc"], &["g"]).with(vec![
-            attr_ints("axes", &[1, 2]),
-            attr_int("keepdims", 1),
-        ]),
+        Node::new(
+            "heat_out",
+            "Reshape",
+            &["heat_flat", "heat_shape"],
+            &["heatmap"],
+        ),
+        Node::new("global_mean", "ReduceMean", &["nhwc"], &["g"])
+            .with(vec![attr_ints("axes", &[1, 2]), attr_int("keepdims", 1)]),
         Node::new("g_flatten", "Reshape", &["g", "g_shape"], &["g2"]),
         Node::new("size_matmul", "MatMul", &["g2", "w_size"], &["size_mm"]),
         Node::new("size_bias", "Add", &["size_mm", "b_size"], &["size_logits"]),
@@ -265,7 +274,10 @@ pub fn export_onnx(detector: &TinyDetector) -> Result<Vec<u8>, InferenceError> {
 }
 
 /// Write `model.onnx` next to the JSON weights.
-pub fn write_onnx(detector: &TinyDetector, path: &std::path::Path) -> Result<usize, InferenceError> {
+pub fn write_onnx(
+    detector: &TinyDetector,
+    path: &std::path::Path,
+) -> Result<usize, InferenceError> {
     let bytes = export_onnx(detector)?;
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p)?;
@@ -297,7 +309,11 @@ mod tests {
             b"Sigmoid".as_slice(),
             b"ReduceMean".as_slice(),
         ] {
-            assert!(contains(&bytes, op), "missing op {}", String::from_utf8_lossy(op));
+            assert!(
+                contains(&bytes, op),
+                "missing op {}",
+                String::from_utf8_lossy(op)
+            );
         }
         assert!(contains(&bytes, ONNX_PRODUCER.as_bytes()));
         assert!(contains(&bytes, b"visionagent_detect"));

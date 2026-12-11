@@ -65,9 +65,9 @@ impl From<InferenceError> for ApiError {
             InferenceError::UnsupportedFormat => {
                 ApiError::UnsupportedMedia("expected a PNG or binary PPM image".into())
             }
-            InferenceError::TooLarge(n) => ApiError::TooLarge(format!(
-                "image payload exceeds {n} bytes"
-            )),
+            InferenceError::TooLarge(n) => {
+                ApiError::TooLarge(format!("image payload exceeds {n} bytes"))
+            }
             InferenceError::ModelUnavailable(m) => {
                 ApiError::Conflict(format!("model artifact unavailable: {m}"))
             }

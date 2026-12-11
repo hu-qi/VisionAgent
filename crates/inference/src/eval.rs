@@ -1,8 +1,8 @@
 //! Evaluation metrics: single-IoU mean average precision (mAP@0.5).
 
 use crate::{Detection, InferenceError, RgbImage, TinyDetector};
-use visionagent_domain::BBox;
 use serde::{Deserialize, Serialize};
+use visionagent_domain::BBox;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ClassAp {
@@ -34,8 +34,7 @@ fn iou_xyxy_gt(pred: &[f32; 4], gt: &BBox) -> f32 {
     let iw = (pred[2].min(g[2]) - pred[0].max(g[0])).max(0.0);
     let ih = (pred[3].min(g[3]) - pred[1].max(g[1])).max(0.0);
     let inter = iw * ih;
-    let union =
-        (pred[2] - pred[0]) * (pred[3] - pred[1]) + gt.w * gt.h - inter;
+    let union = (pred[2] - pred[0]) * (pred[3] - pred[1]) + gt.w * gt.h - inter;
     if union <= 0.0 {
         0.0
     } else {
@@ -153,7 +152,11 @@ pub fn evaluate(
             predictions: points[k].len() as u32,
         });
     }
-    let map50 = if counted == 0 { 0.0 } else { sum / counted as f32 };
+    let map50 = if counted == 0 {
+        0.0
+    } else {
+        sum / counted as f32
+    };
     Ok(Metrics {
         map50: (map50 * 10_000.0).round() / 10_000.0,
         per_class,
@@ -167,7 +170,10 @@ pub fn evaluate(
 
 /// Helper for API responses: which detections are above a threshold.
 pub fn confident(dets: &[Detection], thr: f32) -> Vec<Detection> {
-    dets.iter().filter(|d| d.confidence >= thr).cloned().collect()
+    dets.iter()
+        .filter(|d| d.confidence >= thr)
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -202,7 +208,13 @@ mod tests {
         feats[cell * 3 + 2] = 0.1;
         let samples = vec![d.sample(
             feats.clone(),
-            &[GtBox { class_id: 0, cx: 6.5 / 12.0, cy: 5.5 / 12.0, w: 0.2, h: 0.2 }],
+            &[GtBox {
+                class_id: 0,
+                cx: 6.5 / 12.0,
+                cy: 5.5 / 12.0,
+                w: 0.2,
+                h: 0.2,
+            }],
         )];
         d.train(&samples, 400, 0.2);
         // feed the same feature vector through the decode path per image
@@ -218,10 +230,7 @@ mod tests {
                     img.data[o + 2] = 26;
                 }
             }
-            imgs.push((
-                img,
-                vec![BBox::new(0, 6.5 / 12.0, 5.5 / 12.0, 0.2, 0.2)],
-            ));
+            imgs.push((img, vec![BBox::new(0, 6.5 / 12.0, 5.5 / 12.0, 0.2, 0.2)]));
         }
         let m = evaluate(&d, &imgs, 0.3, 0.25).unwrap();
         assert!(m.map50.is_finite());

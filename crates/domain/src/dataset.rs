@@ -19,7 +19,9 @@ impl Split {
         match s {
             "train" => Ok(Split::Train),
             "val" | "valid" | "validation" => Ok(Split::Val),
-            other => Err(DomainError::InvalidDataset(format!("unknown split {other:?}"))),
+            other => Err(DomainError::InvalidDataset(format!(
+                "unknown split {other:?}"
+            ))),
         }
     }
 
@@ -50,7 +52,9 @@ impl Dataset {
     pub fn new(name: &str, classes: Vec<String>, root: String) -> Result<Self, DomainError> {
         let name = name.trim();
         if name.is_empty() || name.len() > 120 {
-            return Err(DomainError::InvalidDataset("name must be 1..=120 chars".into()));
+            return Err(DomainError::InvalidDataset(
+                "name must be 1..=120 chars".into(),
+            ));
         }
         if classes.is_empty() || classes.len() > 256 {
             return Err(DomainError::InvalidDataset(
@@ -210,9 +214,15 @@ mod transition_tests {
     fn retry_allowed_only_from_running_or_failed() {
         assert!(TaskStatus::Queued.transition(TaskStatus::Running).is_ok());
         assert!(TaskStatus::Running.transition(TaskStatus::Queued).is_ok());
-        assert!(TaskStatus::Running.transition(TaskStatus::Succeeded).is_ok());
-        assert!(TaskStatus::Succeeded.transition(TaskStatus::Running).is_err());
-        assert!(TaskStatus::Queued.transition(TaskStatus::Succeeded).is_err());
+        assert!(TaskStatus::Running
+            .transition(TaskStatus::Succeeded)
+            .is_ok());
+        assert!(TaskStatus::Succeeded
+            .transition(TaskStatus::Running)
+            .is_err());
+        assert!(TaskStatus::Queued
+            .transition(TaskStatus::Succeeded)
+            .is_err());
         assert!(TaskStatus::Failed.transition(TaskStatus::Queued).is_ok());
     }
 }
