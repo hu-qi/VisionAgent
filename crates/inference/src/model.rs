@@ -84,6 +84,7 @@ impl Lcg {
 
 impl TinyDetector {
     // `u32::is_multiple_of` (clippy::manual_is_multiple_of 建议) 需 1.87，高于本仓 MSRV 1.85，见 issue #5。
+    // MSRV 抬到 1.87/1.88 后可移除本条 allow。
     #[allow(clippy::manual_is_multiple_of)]
     pub fn new(
         classes: Vec<String>,
@@ -125,6 +126,7 @@ impl TinyDetector {
     }
 
     // `u32::is_multiple_of` (clippy::manual_is_multiple_of 建议) 需 1.87，高于本仓 MSRV 1.85，见 issue #5。
+    // MSRV 抬到 1.87/1.88 后可移除本条 allow。
     #[allow(clippy::manual_is_multiple_of)]
     fn check_shape(&self) -> Result<(), InferenceError> {
         let cells = (self.grid * self.grid) as usize;
