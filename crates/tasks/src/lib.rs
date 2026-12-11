@@ -5,10 +5,10 @@ pub mod exec;
 pub mod pipeline;
 
 pub use exec::Executor;
+pub use pipeline::{decode_base64, load_split, safe_file_name, verify_artifact};
 pub use pipeline::{
     deploy_model, evaluate_model, export_model, iterate_dataset, train_dataset, TaskError,
 };
-pub use pipeline::{decode_base64, load_split, safe_file_name, verify_artifact};
 
 use std::path::PathBuf;
 

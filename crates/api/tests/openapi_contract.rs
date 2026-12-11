@@ -65,7 +65,10 @@ fn has_json_schema(response: &Value) -> bool {
 #[test]
 fn every_operation_declares_a_json_success_contract() {
     let doc = doc();
-    assert!(doc["openapi"].as_str().unwrap_or_default().starts_with("3."));
+    assert!(doc["openapi"]
+        .as_str()
+        .unwrap_or_default()
+        .starts_with("3."));
     let paths = doc["paths"].as_object().expect("paths object");
 
     for (path, methods) in ROUTES {
@@ -76,7 +79,10 @@ fn every_operation_declares_a_json_success_contract() {
             let op = ops
                 .get(*method)
                 .unwrap_or_else(|| panic!("{method} {path} is served but not documented"));
-            assert!(op.get("summary").is_some(), "{method} {path} needs a summary");
+            assert!(
+                op.get("summary").is_some(),
+                "{method} {path} needs a summary"
+            );
             let responses = op["responses"].as_object().expect("responses");
             let success: Vec<&Value> = responses
                 .iter()
@@ -102,7 +108,11 @@ fn every_operation_declares_a_json_success_contract() {
 fn undocumented_paths_are_rejected() {
     let doc = doc();
     let documented: Vec<&String> = doc["paths"].as_object().unwrap().keys().collect();
-    assert_eq!(documented.len(), ROUTES.len(), "documented paths: {documented:?}");
+    assert_eq!(
+        documented.len(),
+        ROUTES.len(),
+        "documented paths: {documented:?}"
+    );
     for path in documented {
         assert!(
             ROUTES.iter().any(|(p, _)| p == path),
@@ -145,7 +155,9 @@ fn all_references_resolve() {
 fn error_contract_matches_the_error_envelope() {
     let doc = doc();
     let err = &doc["components"]["schemas"]["Error"];
-    let props = err["properties"]["error"]["properties"].as_object().unwrap();
+    let props = err["properties"]["error"]["properties"]
+        .as_object()
+        .unwrap();
     assert!(props.contains_key("code") && props.contains_key("message"));
     assert_eq!(
         err["properties"]["error"]["required"],

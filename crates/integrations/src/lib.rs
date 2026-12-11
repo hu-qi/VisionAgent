@@ -66,11 +66,15 @@ impl CloudConfig {
     }
 
     pub fn ak(&self) -> Result<&str, CloudError> {
-        self.ak.as_deref().ok_or(CloudError::MissingCredential(ENV_AK))
+        self.ak
+            .as_deref()
+            .ok_or(CloudError::MissingCredential(ENV_AK))
     }
 
     pub fn sk(&self) -> Result<&str, CloudError> {
-        self.sk.as_deref().ok_or(CloudError::MissingCredential(ENV_SK))
+        self.sk
+            .as_deref()
+            .ok_or(CloudError::MissingCredential(ENV_SK))
     }
 
     /// Safe for API responses / logs: no AK/SK material, only presence flags.
@@ -102,7 +106,14 @@ pub fn canonical_request(
 }
 
 /// HMAC-SHA256 signature, lowercase hex.
-pub fn sign_request(cfg: &CloudConfig, method: &str, path: &str, query: &str, body: &str, ts: &str) -> Result<String, CloudError> {
+pub fn sign_request(
+    cfg: &CloudConfig,
+    method: &str,
+    path: &str,
+    query: &str,
+    body: &str,
+    ts: &str,
+) -> Result<String, CloudError> {
     let sk = cfg.sk()?;
     let canonical = canonical_request(method, path, query, body, ts);
     let mut mac = HmacSha256::new_from_slice(sk.as_bytes())

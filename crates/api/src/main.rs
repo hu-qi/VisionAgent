@@ -47,10 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::main]
-async fn tokio_main(
-    db: Arc<Db>,
-    cfg: AppConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn tokio_main(db: Arc<Db>, cfg: AppConfig) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::new(db, cfg);
     serve(state).await?;
     Ok(())

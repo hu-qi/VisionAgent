@@ -74,9 +74,8 @@ pub fn load_split(
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let img_path = guard.resolve(&row.rel_path)?;
-        let bytes = std::fs::read(&img_path).map_err(|e| {
-            TaskError::NotFound(format!("image {} unreadable: {e}", row.rel_path))
-        })?;
+        let bytes = std::fs::read(&img_path)
+            .map_err(|e| TaskError::NotFound(format!("image {} unreadable: {e}", row.rel_path)))?;
         let img = decode_image(&bytes)?;
         let lbl_path = guard.resolve(&row.label_path)?;
         let body = std::fs::read_to_string(&lbl_path).map_err(|e| {
@@ -91,7 +90,13 @@ pub fn load_split(
 fn slug(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if s.is_empty() {
         "model".to_string()
@@ -113,7 +118,10 @@ fn gt_boxes(boxes: &[BBox]) -> Vec<GtBox> {
         .collect()
 }
 
-fn build_samples(det: &TinyDetector, set: &[(RgbImage, Vec<BBox>)]) -> Result<Vec<Sample>, TaskError> {
+fn build_samples(
+    det: &TinyDetector,
+    set: &[(RgbImage, Vec<BBox>)],
+) -> Result<Vec<Sample>, TaskError> {
     let mut out = Vec::with_capacity(set.len());
     for (img, boxes) in set {
         let feats = cell_features(img, INPUT_SIZE, GRID)?;
@@ -134,10 +142,12 @@ pub fn verify_artifact(dir: &Path) -> Result<Vec<String>, TaskError> {
             ))
         })?;
         if meta.len() == 0 {
-            return Err(visionagent_inference::InferenceError::ModelUnavailable(format!(
-                "empty artifact {p:?}"
-            ))
-            .into());
+            return Err(
+                visionagent_inference::InferenceError::ModelUnavailable(format!(
+                    "empty artifact {p:?}"
+                ))
+                .into(),
+            );
         }
         found.push(p.display().to_string());
     }
@@ -169,7 +179,9 @@ pub fn train_dataset(
     name: Option<&str>,
 ) -> Result<Value, TaskError> {
     if epochs == 0 || epochs > 20_000 {
-        return Err(TaskError::Payload(format!("epochs {epochs} outside 1..=20000")));
+        return Err(TaskError::Payload(format!(
+            "epochs {epochs} outside 1..=20000"
+        )));
     }
     let ds = db.dataset_by_id(dataset_id)?;
     let train = load_split(db, &ds, Split::Train)?;
@@ -218,7 +230,13 @@ pub fn train_dataset(
         }),
     )?;
     let dir_str = dir.display().to_string();
-    let model_id = db.insert_model(ds.id, &model_name, &ds.classes, &dir_str, Some(&metrics_json))?;
+    let model_id = db.insert_model(
+        ds.id,
+        &model_name,
+        &ds.classes,
+        &dir_str,
+        Some(&metrics_json),
+    )?;
     db.record_event(
         "train.completed",
         &json!({
@@ -361,10 +379,14 @@ pub fn iterate_dataset(
             .get("label")
             .and_then(|v| v.as_str())
             .ok_or_else(|| TaskError::Payload("reflow item needs `label`".into()))?;
-        let split = item.get("split").and_then(|v| v.as_str()).unwrap_or("train");
+        let split = item
+            .get("split")
+            .and_then(|v| v.as_str())
+            .unwrap_or("train");
         let split = Split::parse(split)?;
-        let bytes = decode_base64(image_b64)
-            .ok_or_else(|| TaskError::Payload(format!("image_base64 for {name:?} is not base64")))?;
+        let bytes = decode_base64(image_b64).ok_or_else(|| {
+            TaskError::Payload(format!("image_base64 for {name:?} is not base64"))
+        })?;
         let img = decode_image(&bytes)?;
         let boxes = parse_label_file(label, ds.classes.len())?;
         let safe_name = safe_file_name(name)?;
@@ -408,10 +430,7 @@ pub fn iterate_dataset(
     }
 
     let train = train_dataset(db, cfg, dataset_id, cfg.default_epochs, Some("iterated"))?;
-    let candidate = train
-        .get("metrics")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let candidate = train.get("metrics").cloned().unwrap_or(Value::Null);
     let model_id = train.get("model_id").and_then(|v| v.as_i64()).unwrap_or(0);
     let new_map = candidate
         .get("map50")
@@ -516,8 +535,12 @@ mod tests {
     }
 
     fn seeded_dataset(db: &Db, root: &Path) -> i64 {
-        let ds = Dataset::new("toy", vec!["red".into(), "blue".into()], root.display().to_string())
-            .unwrap();
+        let ds = Dataset::new(
+            "toy",
+            vec!["red".into(), "blue".into()],
+            root.display().to_string(),
+        )
+        .unwrap();
         let id = db.insert_dataset(&ds).unwrap();
         let guard = PathGuard::new(root).unwrap();
         for i in 0..4 {
@@ -543,7 +566,11 @@ mod tests {
             guard.write(&rel, &img).unwrap();
             let cx = (gx as f32 * 8.0 + 12.0) / 96.0;
             let cy = (gy as f32 * 8.0 + 12.0) / 96.0;
-            let lbl = format!("{cls} {cx:.6} {cy:.6} {:.6} {:.6}\n", 24.0 / 96.0, 24.0 / 96.0);
+            let lbl = format!(
+                "{cls} {cx:.6} {cy:.6} {:.6} {:.6}\n",
+                24.0 / 96.0,
+                24.0 / 96.0
+            );
             let lrel = format!("labels/{i}.txt");
             guard.write(&lrel, lbl.as_bytes()).unwrap();
             db.insert_image(&ImageRow {
@@ -568,7 +595,13 @@ mod tests {
         assert!(verify_artifact(&dir).is_err());
         std::fs::write(dir.join("model.onnx"), b"onnx").unwrap();
         assert_eq!(verify_artifact(&dir).unwrap().len(), 2);
-        assert_eq!(safe_file_name("../x").unwrap_err().to_string().contains("unsafe"), true);
+        assert_eq!(
+            safe_file_name("../x")
+                .unwrap_err()
+                .to_string()
+                .contains("unsafe"),
+            true
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -648,9 +681,18 @@ mod tests {
         assert_eq!(out["reflow"]["added"], 2);
 
         let rows = db.list_images(ds_id, None).unwrap();
-        let png = rows.iter().find(|r| r.rel_path.ends_with("dup.png")).unwrap();
-        let ppm_row = rows.iter().find(|r| r.rel_path.ends_with("dup.ppm")).unwrap();
-        assert_ne!(png.label_path, ppm_row.label_path, "same stem -> distinct labels");
+        let png = rows
+            .iter()
+            .find(|r| r.rel_path.ends_with("dup.png"))
+            .unwrap();
+        let ppm_row = rows
+            .iter()
+            .find(|r| r.rel_path.ends_with("dup.ppm"))
+            .unwrap();
+        assert_ne!(
+            png.label_path, ppm_row.label_path,
+            "same stem -> distinct labels"
+        );
         let png_body = std::fs::read_to_string(root.join(&png.label_path)).unwrap();
         let ppm_body = std::fs::read_to_string(root.join(&ppm_row.label_path)).unwrap();
         assert_eq!(png_body.lines().count(), 1, "png annotation preserved");
